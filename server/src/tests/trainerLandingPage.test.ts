@@ -18,13 +18,32 @@ describe("renderTrainerLanding", () => {
     expect(html).toContain("harta sălilor din București");
   });
 
+  it("answers the empty-marketplace objection and shows the one-client math", () => {
+    const html = render();
+    expect(html).toContain("Salvio e nouă în București");
+    expect(html).toContain("Nu e nimeni pe aplicație încă. De ce acum?");
+    expect(html).toContain("≈ 1.040 lei");
+    expect(html).toContain("12 luni × 49,99 lei");
+    expect(html).toContain("locul de sus nu se poate cumpăra");
+  });
+
+  it("offers to write the profile, with the message to send", () => {
+    const html = render();
+    expect(html).toContain('id="scriu-eu"');
+    expect(html).toContain('href="#scriu-eu"');
+    expect(html).toContain("Ți-l scriu eu.");
+    expect(html).toContain("Mesajul tău către @salviofit");
+  });
+
   it("links out only through the counted redirect", () => {
     const html = render();
     expect(html).not.toContain("apps.apple.com");
     expect(html).not.toContain("play.google.com");
     expect(html).not.toContain("instagram.com");
+    expect(html).not.toContain("ig.me");
     expect(html).toContain('href="/antrenori/go/ios?from=top"');
     expect(html).toContain('href="/antrenori/go/android?from=bottom"');
+    expect(html).toContain('href="/antrenori/go/dm?from=help"');
     expect(html).toContain('href="/antrenori/go/instagram?from=faq"');
     expect(html).toContain('href="/antrenori/go/instagram?from=footer"');
   });
@@ -32,7 +51,12 @@ describe("renderTrainerLanding", () => {
   it("carries the source into every outbound link", () => {
     const html = render({ source: "ig" });
     expect(html).toContain('href="/antrenori/go/ios?from=top&amp;src=ig"');
+    expect(html).toContain('href="/antrenori/go/dm?from=help&amp;src=ig"');
     expect(html).toContain('href="/antrenori/go/instagram?from=footer&amp;src=ig"');
+  });
+
+  it("stays script-free", () => {
+    expect(render()).not.toContain("<script");
   });
 
   it("serves the screenshots from the app, not from relative paths", () => {
@@ -82,6 +106,7 @@ describe("normalizeSource / normalizePosition", () => {
 
   it("accepts only the page's own positions", () => {
     expect(normalizePosition("top")).toBe("top");
+    expect(normalizePosition("help")).toBe("help");
     expect(normalizePosition("hero")).toBeNull();
   });
 });
@@ -94,12 +119,15 @@ describe("summarize", () => {
       { kind: "click", target: "ios", source: "ig", device: "ios", position: "top", n: 3 },
       { kind: "click", target: "android", source: "direct", device: "android", position: "bottom", n: 1 },
       { kind: "click", target: "instagram", source: "ig", device: "ios", position: "faq", n: 2 },
+      { kind: "click", target: "dm", source: "ig", device: "ios", position: "help", n: 5 },
     ]);
     expect(s.visits).toBe(14);
     expect(s.ios).toBe(3);
     expect(s.android).toBe(1);
     expect(s.instagram).toBe(2);
+    expect(s.dm).toBe(5);
     expect(s.bySource.get("ig")).toEqual({ visits: 10, store: 3 });
+    expect(s.storeByPosition.has("help")).toBe(false);
     expect(s.byDevice.get("android")).toEqual({ visits: 4, store: 1 });
     expect(s.storeByPosition.get("top")).toBe(3);
     expect(s.storeByPosition.get("bottom")).toBe(1);

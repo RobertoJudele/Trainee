@@ -1,7 +1,7 @@
 import { Table, Column, Model, DataType, AllowNull, CreatedAt } from "sequelize-typescript";
 
 export type LandingEventKind = "visit" | "click";
-export type LandingEventTarget = "ios" | "android" | "instagram";
+export type LandingEventTarget = "ios" | "android" | "instagram" | "dm";
 export type LandingEventDevice = "ios" | "android" | "other";
 
 /**
@@ -23,12 +23,12 @@ export class LandingEvent extends Model {
   @Column({ type: DataType.ENUM("visit", "click"), field: "kind" })
   kind!: LandingEventKind;
 
-  /** What was clicked; null for a visit. */
+  /** What was clicked; null for a visit. "dm" opens a DM to @salviofit. */
   @AllowNull(true)
-  @Column({ type: DataType.ENUM("ios", "android", "instagram"), field: "target" })
+  @Column({ type: DataType.ENUM("ios", "android", "instagram", "dm"), field: "target" })
   target?: LandingEventTarget | null;
 
-  /** Where on the page the click came from: top, bottom, faq or footer. */
+  /** Where on the page the click came from: top, bottom, help, faq or footer. */
   @AllowNull(true)
   @Column({ type: DataType.STRING(16), field: "position" })
   position?: string | null;

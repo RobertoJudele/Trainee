@@ -11,6 +11,8 @@ export interface LandingSummary {
   ios: number;
   android: number;
   instagram: number;
+  /** "Ți-l scriu eu" button: a DM to @salviofit, not a store click. */
+  dm: number;
   bySource: Map<string, { visits: number; store: number }>;
   byDevice: Map<string, { visits: number; store: number }>;
   storeByPosition: Map<string, number>;
@@ -33,6 +35,7 @@ export const summarize = (rows: LandingCountRow[]): LandingSummary => {
     ios: 0,
     android: 0,
     instagram: 0,
+    dm: 0,
     bySource: new Map(),
     byDevice: new Map(),
     storeByPosition: new Map(),
@@ -46,6 +49,10 @@ export const summarize = (rows: LandingCountRow[]): LandingSummary => {
     }
     if (row.target === "instagram") {
       summary.instagram += row.n;
+      continue;
+    }
+    if (row.target === "dm") {
+      summary.dm += row.n;
       continue;
     }
     if (row.target === "ios") summary.ios += row.n;
@@ -103,7 +110,8 @@ const windowBlock = (label: string, s: LandingSummary): string => {
     <div><span>Clicuri magazin</span><b>${store}</b><small>${rate(store, s.visits)} din vizite</small></div>
     <div><span>App Store</span><b>${s.ios}</b></div>
     <div><span>Google Play</span><b>${s.android}</b></div>
-    <div><span>Instagram</span><b>${s.instagram}</b></div>
+    <div><span>Mesaje Instagram</span><b>${s.dm}</b><small>${rate(s.dm, s.visits)} din vizite</small></div>
+    <div><span>Profil Instagram</span><b>${s.instagram}</b></div>
   </div>
   ${splitTable("După sursă", s.bySource, SOURCE_LABEL)}
   ${splitTable("După telefon", s.byDevice, DEVICE_LABEL)}

@@ -6,7 +6,7 @@ import { LandingEvent } from "../models/landingEvent";
 import { resetPosterFloodBuckets } from "../services/posterScanCounting";
 import { resetLandingRepeats } from "../services/landingCounting";
 import { appleStoreUrl, playStoreUrl } from "../utils/storeLinks";
-import { SALVIO_INSTAGRAM_URL } from "../services/trainerLandingPage";
+import { SALVIO_INSTAGRAM_DM_URL, SALVIO_INSTAGRAM_URL } from "../services/trainerLandingPage";
 
 const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15";
@@ -81,6 +81,20 @@ describe("GET /antrenori/go/:target", () => {
     expect(await LandingEvent.count({ where: { kind: "click" } })).toBe(2);
   });
 
+  it("opens an Instagram DM and counts it as its own target", async () => {
+    const res = await request(app)
+      .get("/antrenori/go/dm?from=help&src=ig")
+      .set("User-Agent", IPHONE_UA);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(SALVIO_INSTAGRAM_DM_URL);
+
+    const event = await LandingEvent.findOne();
+    expect(event?.target).toBe("dm");
+    expect(event?.position).toBe("help");
+    expect(event?.source).toBe("ig");
+  });
+
   it("drops a position it does not know instead of storing it", async () => {
     await request(app).get("/antrenori/go/ios?from=<b>").set("User-Agent", IPHONE_UA);
 
@@ -141,5 +155,16 @@ describe("GET /antrenori/stats", () => {
     expect(res.text).toMatch(/<span>Vizite<\/span><b>1<\/b>/);
     expect(res.text).toMatch(/<span>App Store<\/span><b>1<\/b>/);
     expect(res.text).toContain("<td>Instagram</td><td>1</td><td>1</td><td>100%</td>");
+  });
+
+  it("counts DM clicks apart from store clicks", async () => {
+    process.env.LANDING_STATS_KEY = "right-key";
+    await request(app).get("/antrenori?src=ig").set("User-Agent", IPHONE_UA);
+    await request(app).get("/antrenori/go/dm?from=help&src=ig").set("User-Agent", IPHONE_UA);
+
+    const res = await request(app).get("/antrenori/stats?key=right-key");
+
+    expect(res.text).toMatch(/<span>Mesaje Instagram<\/span><b>1<\/b>/);
+    expect(res.text).toMatch(/<span>Clicuri magazin<\/span><b>0<\/b>/);
   });
 });

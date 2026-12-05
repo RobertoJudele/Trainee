@@ -16,6 +16,8 @@ const mapBillingErrorStatus = (e: BillingError): number => {
     case "CONFIG_MISSING": return 500;
     case "NO_CLIENT_SECRET": return 500;
     case "NO_FREE_ACCESS": return 409;
+    // RevenueCat answered, but for another project: an upstream misconfiguration.
+    case "REVENUECAT_NO_RECORD": return 502;
     default: return 500;
   }
 };

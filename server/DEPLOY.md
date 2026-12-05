@@ -130,6 +130,7 @@ table that already exists. Anything else is a numbered SQL file in
 | `005_add_poster_codes.sql` | `poster_codes` table |
 | `009_add_trainer_contact_name_dative.sql` | `trainer_profiles.contact_name_dative` (also added on boot) |
 | `010_add_landing_events.sql` | `landing_events` table — trainer landing page visits/clicks (also created on boot) |
+| `011_add_landing_dm_target.sql` | `dm` value on `landing_events.target` — the landing page's Instagram DM button (not added on boot) |
 
 ```bash
 set -a; source .env; set +a
