@@ -5,6 +5,7 @@ import { LandingEvent, LandingEventTarget } from "../models/landingEvent";
 import {
   LANDING_IMAGES,
   LANDING_TARGETS,
+  SALVIO_INSTAGRAM_DM_URL,
   SALVIO_INSTAGRAM_URL,
   renderTrainerLanding,
 } from "../services/trainerLandingPage";
@@ -72,9 +73,16 @@ export const getTrainerLandingPage = async (req: Request, res: Response): Promis
 };
 
 const destinationFor = (target: LandingEventTarget): string => {
-  if (target === "ios") return appleStoreUrl();
-  if (target === "android") return playStoreUrl();
-  return SALVIO_INSTAGRAM_URL;
+  switch (target) {
+    case "ios":
+      return appleStoreUrl();
+    case "android":
+      return playStoreUrl();
+    case "dm":
+      return SALVIO_INSTAGRAM_DM_URL;
+    case "instagram":
+      return SALVIO_INSTAGRAM_URL;
+  }
 };
 
 /** Every outbound link on the page: count, then redirect. */

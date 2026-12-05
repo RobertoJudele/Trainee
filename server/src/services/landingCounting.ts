@@ -7,7 +7,7 @@ import {
   shouldCountPosterHit,
 } from "./posterScanCounting";
 import { LANDING_POSITIONS, LandingPosition } from "./trainerLandingPage";
-import type { LandingEventDevice } from "../models/landingEvent";
+import type { LandingEventDevice, LandingEventTarget } from "../models/landingEvent";
 
 /**
  * Which landing-page hits count, and the numbers behind /antrenori/stats.
@@ -64,7 +64,7 @@ export const deviceOf = (userAgent: string | undefined): LandingEventDevice => {
 
 export interface LandingCountRow {
   kind: "visit" | "click";
-  target: "ios" | "android" | "instagram" | null;
+  target: LandingEventTarget | null;
   source: string;
   device: LandingEventDevice;
   position: string | null;
