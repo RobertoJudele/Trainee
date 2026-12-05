@@ -5,6 +5,7 @@ import {
   FoundingGrantOffer,
   IapValidationInput,
   IapValidationResult,
+  RevenueCatSubscriberData,
   RevenueCatWebhookEvent,
   StripeCheckoutSession,
   StripePortalSession,
@@ -35,7 +36,8 @@ export class BillingError extends Error {
       | "NO_PRICE"
       | "CONFIG_MISSING"
       | "NO_CLIENT_SECRET"
-      | "NO_FREE_ACCESS",
+      | "NO_FREE_ACCESS"
+      | "REVENUECAT_NO_RECORD",
     message: string,
   ) {
     super(message);
@@ -93,6 +95,7 @@ export class BillingService {
     // from the subscriber payload, so accepting the client's would only let any
     // caller write an arbitrary string into appleOriginalTransactionId.
     const subscriberData = await this.revenueCatGw.fetchSubscriber(String(userId));
+    this.requireRevenueCatRecord(subscriberData, userId, "purchase verification");
     const snapshot = domain.resolveRevenueCatSnapshot(subscriberData, {
       entitlementId: this.config.getRevenueCatEntitlementId(),
       platform: input.platform,
@@ -457,6 +460,32 @@ export class BillingService {
     return state;
   }
 
+  /**
+   * RevenueCat keeps a customer's history, so a customer it has just sent a
+   * webhook about, or one the app's SDK reports as entitled (the only time the
+   * app asks for verification), never comes back with no entitlements and no
+   * subscriptions. An empty record means this server's secret key belongs to
+   * another RevenueCat project: on 2026-12-03 production held the dev project's
+   * key. Resolving from it falls back to the event's own data and downgraded a
+   * trainer entitled until 2099, so refuse loudly instead. For a webhook the
+   * rejection also leaves the event unprocessed, so RevenueCat retries it.
+   */
+  private requireRevenueCatRecord(
+    data: RevenueCatSubscriberData,
+    userId: number,
+    context: string,
+  ): void {
+    const isEmpty =
+      Object.keys(data.entitlements).length === 0 && Object.keys(data.subscriptions).length === 0;
+    if (!isEmpty) return;
+
+    const message =
+      `RevenueCat returned no entitlements and no subscriptions for app user ${userId} (${context}). `
+      + "Check that REVENUECAT_SECRET_API_KEY belongs to the same RevenueCat project as the app and its webhooks.";
+    console.error(`[BILLING] ${message}`);
+    throw new BillingError("REVENUECAT_NO_RECORD", message);
+  }
+
   private requireStripeEnabled(): void {
     if (!this.config.isStripeEnabled()) {
       throw new BillingError(
@@ -475,6 +504,7 @@ export class BillingService {
     if (domain.isStaleEvent(state, event.eventTimestampMs)) return;
 
     const data = await this.revenueCatGw.fetchSubscriber(String(userId));
+    this.requireRevenueCatRecord(data, userId, `webhook ${event.type}`);
     const platform = domain.mapStoreToPlatform(event.store);
     const snapshot = domain.resolveRevenueCatSnapshot(data, {
       entitlementId: this.config.getRevenueCatEntitlementId(),
