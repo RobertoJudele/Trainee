@@ -2,15 +2,30 @@
  * Server-rendered public trainer page — the link a trainer puts in their
  * Instagram bio, and the app's only indexable surface.
  *
+ * Mirrors the app's trainer page (frontend/app/trainers/[id].tsx): photo, name,
+ * price second, then about, gyms, client results, credentials, and a contact
+ * bar that stays in reach. Same copy, same price rules, same type families.
+ *
  * Everything interpolated here is user input: names, bios, city, gym names,
- * specializations. It is escaped on the way in, without exception. There is no
- * template engine in this project to do it for us, so `esc` is the only thing
- * between a trainer's bio and stored XSS on a public page.
+ * package names, captions. It is escaped on the way in, without exception.
+ * There is no template engine in this project to do it for us, so `esc` is the
+ * only thing between a trainer's bio and stored XSS on a public page.
  */
+
+import { summarizePrices, formatLei, PricedPackage } from "../utils/priceSummary";
+import { whatsAppChatUrl } from "../utils/whatsapp";
+
+export interface PublicTransformation {
+  beforeImageUrl: string;
+  afterImageUrl: string;
+  description: string;
+}
 
 export interface PublicProfileData {
   slug: string;
   fullName: string;
+  /** For "Despre Andrei", "Prețurile le stabilește Andrei" and the WhatsApp greeting. */
+  firstName?: string | null;
   photoUrl?: string | null;
   bio?: string | null;
   city?: string | null;
@@ -18,11 +33,19 @@ export interface PublicProfileData {
   rating: number;
   reviewCount: number;
   specializations: string[];
+  /** Only the gyms where the trainer is currently available. */
   gyms: { name: string; city?: string | null }[];
   /** Public image URLs in display order; empty or absent hides the section. */
   credentialImages?: string[];
-  priceLabel?: string | null;
+  transformations?: PublicTransformation[];
+  /** The pre-packages flat rate. Only used when the trainer has no packages. */
+  sessionRate?: number | string | null;
+  packages?: PricedPackage[];
+  freeFirstSession?: boolean;
+  isAvailable?: boolean;
   instagramUrl?: string | null;
+  facebookUrl?: string | null;
+  /** As the trainer saved it: a bare number or a wa.me / api.whatsapp.com link. */
   whatsappUrl?: string | null;
 }
 
@@ -63,8 +86,207 @@ export const safeUrl = (value: unknown): string | null => {
   }
 };
 
+/** Social links are typed by hand ("instagram.com/andrei"), so a missing scheme is added first. */
+const socialUrl = (value?: string | null): string | null => {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return null;
+  return safeUrl(/^[a-z][a-z0-9+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`);
+};
+
 const truncate = (value: string, max: number): string =>
   value.length <= max ? value : `${value.slice(0, max - 1).trimEnd()}…`;
+
+/**
+ * Romanian puts "de" between a number and its noun from 20 up ("23 de recenzii",
+ * "5 recenzii", "101 recenzii"). Same rule as roCount in the app.
+ */
+const roCount = (n: number, one: string, many: string): string => {
+  if (n === 1) return `1 ${one}`;
+  const lastTwo = n % 100;
+  const needsDe = n >= 20 && (lastTwo === 0 || lastTwo >= 20);
+  return `${n} ${needsDe ? "de " : ""}${many}`;
+};
+
+type Channel = "WhatsApp" | "Instagram" | "Facebook";
+
+interface ContactOption {
+  channel: Channel;
+  url: string;
+}
+
+/** WhatsApp first: it is the only channel that can carry the greeting. */
+const contactOptions = (data: PublicProfileData): ContactOption[] => {
+  const greeting = data.firstName
+    ? `Bună, ${data.firstName}! Te-am găsit pe Salvio și aș vrea să aflu mai multe despre antrenamente.`
+    : "Bună! Te-am găsit pe Salvio și aș vrea să aflu mai multe despre antrenamente.";
+  const options: ContactOption[] = [];
+  const whatsapp = whatsAppChatUrl(data.whatsappUrl, greeting);
+  if (whatsapp) options.push({ channel: "WhatsApp", url: whatsapp });
+  const instagram = socialUrl(data.instagramUrl);
+  if (instagram) options.push({ channel: "Instagram", url: instagram });
+  const facebook = socialUrl(data.facebookUrl);
+  if (facebook) options.push({ channel: "Facebook", url: facebook });
+  return options;
+};
+
+const sectionHead = (title: string): string =>
+  `<div class="head"><h2>${esc(title)}</h2><span class="rule"></span></div>`;
+
+const CHECK_ICON =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+const priceSection = (data: PublicProfileData): string => {
+  const summary = summarizePrices(data.sessionRate, data.packages ?? []);
+  if (!summary) return "";
+  const headline = `${summary.showFrom ? "de la " : ""}${formatLei(summary.lowest)} lei o ședință`;
+  const only = summary.options[0];
+  // Rows whenever there is a choice, or when the one price is a pack: "Pachet 10"
+  // at 100 lei a session needs its 10 × 100 = 1000 spelled out.
+  const showRows = summary.options.length > 1 || only.sessions > 1;
+  const rows = showRows
+    ? `<ul class="rows price-rows">${summary.options
+        .map(
+          (option) =>
+            `<li><span>${esc(option.kind === "single" ? "O ședință" : option.name)}${
+              option.sessions > 1
+                ? `<em>${esc(`${option.sessions} × ${formatLei(option.perSession)} lei`)}</em>`
+                : ""
+            }</span><b>${esc(formatLei(option.total))} lei</b></li>`
+        )
+        .join("")}</ul>`
+    : `<p class="note">Doar ședințe individuale, fără pachete.</p>`;
+  return `<section class="price">
+      <div class="price-head"><p class="headline">${esc(headline)}</p>${
+        data.freeFirstSession ? `<span class="badge">${CHECK_ICON}Prima ședință gratis</span>` : ""
+      }</div>
+      ${rows}
+      ${data.firstName ? `<p class="set-by">Prețurile le stabilește ${esc(data.firstName)}.</p>` : ""}
+    </section>`;
+};
+
+const aboutSection = (data: PublicProfileData): string => {
+  const bio = (data.bio ?? "").trim();
+  if (!bio) return "";
+  // The first sentence, in the trainer's own voice, reads as a quote.
+  const match = bio.match(/^(.{12,140}?[.!?])\s+([\s\S]+)$/);
+  const quote = match ? `<p class="quote">„${esc(match[1])}”</p>` : "";
+  const rest = match ? match[2] : bio;
+  return `<section>${sectionHead(data.firstName ? `Despre ${data.firstName}` : "Despre")}${quote}<p class="text">${esc(rest)}</p></section>`;
+};
+
+const gymsSection = (data: PublicProfileData): string => {
+  if (data.gyms.length) {
+    return `<section>${sectionHead("Unde antrenează")}<ul class="rows gyms">${data.gyms
+      .map((g) => `<li><b>${esc(g.name)}</b>${g.city ? `<span>${esc(g.city)}</span>` : ""}</li>`)
+      .join("")}</ul></section>`;
+  }
+  return data.city
+    ? `<section>${sectionHead("Unde antrenează")}<p class="text">Antrenează în ${esc(data.city)}</p></section>`
+    : "";
+};
+
+const resultsSection = (data: PublicProfileData): string => {
+  const cards = (data.transformations ?? [])
+    .map((t) => ({ before: safeUrl(t.beforeImageUrl), after: safeUrl(t.afterImageUrl), text: t.description }))
+    .filter((t): t is { before: string; after: string; text: string } => Boolean(t.before && t.after));
+  if (!cards.length) return "";
+  const photo = (url: string, label: string) =>
+    `<figure><img src="${esc(url)}" alt="${esc(label)}" loading="lazy"><figcaption>${label}</figcaption></figure>`;
+  return `<section>${sectionHead("Rezultate clienți")}<div class="results${cards.length === 1 ? " single" : ""}">${cards
+    .map(
+      (c) =>
+        `<article class="result"><div class="pair">${photo(c.before, "Înainte")}${photo(c.after, "După")}</div><p>${esc(c.text)}</p></article>`
+    )
+    .join("")}</div></section>`;
+};
+
+/**
+ * Credential photos. Every URL goes through safeUrl: these come from S3 today,
+ * but the column is a plain VARCHAR the trainer's uploads write into, so it is
+ * treated as untrusted like every other field here.
+ */
+const credentialsSection = (urls?: string[] | null): string => {
+  const safe = (urls ?? []).map(safeUrl).filter((url): url is string => Boolean(url));
+  if (!safe.length) return "";
+  return `<section>${sectionHead("Certificări și premii")}<div class="grid">${safe
+    .map((url) => `<img src="${esc(url)}" alt="Certificare" loading="lazy">`)
+    .join("")}</div></section>`;
+};
+
+const factsLine = (data: PublicProfileData): string => {
+  const years =
+    data.experienceYears && data.experienceYears > 0
+      ? `${roCount(data.experienceYears, "an", "ani")} experiență`
+      : null;
+  const reviews =
+    data.reviewCount > 0
+      ? `${data.rating.toFixed(1).replace(".", ",")} din ${roCount(data.reviewCount, "recenzie", "recenzii")}`
+      : "încă fără recenzii pe Salvio";
+  return [years, reviews].filter(Boolean).join(" · ");
+};
+
+const pageCss = `
+:root{--primary:#047857;--primary-dark:#065F46;--text:#0F172A;--muted:#64748B;--body:#334155;--line:#E2E8F0;--line-strong:#CBD5E1;--bg:#F8FAFC;--surface:#FFFFFF;--sunken:#F1F5F9;--badge-bg:#ECFDF5;
+--display:"Archivo","Arial Narrow",sans-serif;--ui:"Manrope","Segoe UI",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--ui);font-weight:500;font-size:16px;line-height:1.5;background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%}
+.page{max-width:560px;margin:0 auto;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+.photo{height:clamp(300px,82vw,440px);background:var(--sunken);position:relative;overflow:hidden}
+.photo img{width:100%;height:100%;object-fit:cover;object-position:center 25%}
+.photo .initials{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-stretch:75%;font-weight:800;font-size:72px;color:var(--muted)}
+main{padding:18px 20px 0}
+h1{font-family:var(--display);font-stretch:75%;font-weight:800;text-transform:uppercase;font-size:40px;line-height:44px;overflow-wrap:anywhere}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.pill{background:var(--primary);color:#fff;font-weight:600;font-size:14px;line-height:20px;padding:5px 12px;border-radius:999px}
+.facts{font-size:15px;line-height:22px;color:var(--body);margin-top:6px}
+.availability{font-size:15px;line-height:22px;font-weight:600;color:var(--primary-dark);margin-top:4px}
+.availability.off{color:var(--muted)}
+.price{margin-top:20px}
+.price-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.headline{font-weight:700;font-size:24px;line-height:30px}
+.badge{display:inline-flex;align-items:center;gap:5px;background:var(--badge-bg);color:var(--primary-dark);font-weight:700;font-size:13px;line-height:18px;padding:5px 10px;border-radius:6px}
+.rows{list-style:none}
+.rows li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.rows li:last-child{border-bottom:1px solid var(--line)}
+.price-rows{margin-top:10px}
+.price-rows span{font-size:15px;line-height:22px}
+.price-rows em{font-style:normal;color:var(--muted)}
+.price-rows em::before{content:"  ·  ";white-space:pre}
+.price-rows b{font-family:var(--mono);font-weight:600;font-size:15px;white-space:nowrap}
+.note{font-size:15px;line-height:22px;color:var(--body);margin-top:6px}
+.set-by{font-size:13px;line-height:20px;color:var(--muted);margin-top:8px}
+section{margin-top:48px}
+section.price{margin-top:20px}
+.head{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+h2{font-family:var(--display);font-stretch:75%;font-weight:800;text-transform:uppercase;font-size:24px;line-height:28px}
+.rule{flex:1;height:2px;background:var(--text)}
+.quote{font-weight:600;font-size:20px;line-height:28px;margin-bottom:10px}
+.text{color:var(--body);white-space:pre-wrap}
+.gyms li{padding:12px 0;display:block}
+.gyms b{font-weight:700}
+.gyms span{display:block;color:var(--muted);font-size:14px;line-height:20px}
+.results{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -20px;padding:0 20px 4px;scrollbar-width:none}
+.results::-webkit-scrollbar{display:none}
+.result{flex:0 0 86%;scroll-snap-align:center;background:var(--surface);border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.results.single .result{flex-basis:100%}
+.pair{display:flex;gap:2px;background:var(--line)}
+.pair figure{flex:1;position:relative;aspect-ratio:3/4;background:var(--sunken)}
+.pair img{width:100%;height:100%;object-fit:cover}
+.pair figcaption{position:absolute;left:0;right:0;bottom:0;padding:8px 10px;background:rgba(15,23,42,.6);color:#fff;font-family:var(--mono);font-weight:600;font-size:12px;letter-spacing:.06em;text-transform:uppercase}
+.result p{font-size:15px;line-height:22px;padding:14px 16px 16px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.grid img{width:100%;aspect-ratio:1;object-fit:contain;border-radius:14px;background:var(--surface);border:1px solid var(--line)}
+.others{display:flex;gap:10px}
+.btn{display:flex;align-items:center;justify-content:center;height:52px;padding:0 20px;border-radius:14px;font-weight:700;font-size:16px;text-decoration:none;flex:1;text-align:center}
+.btn.primary{background:var(--primary);color:#fff}
+.btn.primary:active{background:var(--primary-dark)}
+.btn.outline{background:var(--surface);color:var(--text);border:1.5px solid var(--line-strong)}
+.foot{text-align:center;color:var(--muted);font-size:13px;line-height:20px;padding:40px 20px 0}
+.foot a{color:var(--primary);font-weight:700;text-decoration:none}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 16px rgba(15,23,42,.06);padding:12px max(20px,env(safe-area-inset-right,0px)) max(12px,env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px))}
+.bar .btn{max-width:520px;margin:0 auto}
+`;
 
 export const renderPublicProfile = (
   data: PublicProfileData,
@@ -77,19 +299,10 @@ export const renderPublicProfile = (
     ? `${options.baseUrl}/t/${encodeURIComponent(data.slug)}`
     : null;
   const photo = safeUrl(data.photoUrl);
-  const instagram = safeUrl(data.instagramUrl);
-  const whatsapp = safeUrl(data.whatsappUrl);
   const appleUrl = safeUrl(options.appleStoreUrl);
   const playUrl = safeUrl(options.playStoreUrl);
-
-  const subtitle = [
-    data.experienceYears && data.experienceYears > 0
-      ? `${data.experienceYears} ani experiență`
-      : null,
-    data.city,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const contacts = contactOptions(data);
+  const [primary, ...others] = contacts;
 
   // Kept short: this is the snippet in search results and link previews.
   const description = truncate(
@@ -102,7 +315,7 @@ export const renderPublicProfile = (
 <html lang="ro">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${esc(data.fullName)} — Antrenor personal${data.city ? ` în ${esc(data.city)}` : ""} | Salvio</title>
 <meta name="description" content="${esc(description)}">
 ${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ""}
@@ -112,82 +325,50 @@ ${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ""}
 ${canonical ? `<meta property="og:url" content="${esc(canonical)}">` : ""}
 ${photo ? `<meta property="og:image" content="${esc(photo)}">` : ""}
 <meta name="twitter:card" content="${photo ? "summary_large_image" : "summary"}">
-<style>
-:root{--green:#10B981;--dark:#0F172A;--muted:#64748B;--line:#EEF2F6;--bg:#F8FAFC}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--dark);line-height:1.5}
-.wrap{max-width:560px;margin:0 auto;background:#fff;min-height:100vh}
-.hero{height:min(52vw,300px);background:linear-gradient(135deg,#10B981,#059669);position:relative;overflow:hidden}
-.hero img{width:100%;height:100%;object-fit:cover;display:block}
-.hero .initials{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:56px;font-weight:800}
-.sheet{background:#fff;border-radius:26px 26px 0 0;margin-top:-26px;position:relative;padding:22px 18px 40px}
-h1{font-size:24px;font-weight:800;letter-spacing:-.4px}
-.sub{color:var(--muted);font-size:14px;margin-top:5px}
-.rating{margin-top:10px;font-size:14px}
-.rating b{font-weight:800}.rating span{color:var(--muted)}
-hr{border:0;height:1px;background:var(--line);margin:20px 0}
-h2{font-size:15px;font-weight:800;margin-bottom:10px}
-.chips{display:flex;flex-wrap:wrap;gap:8px}
-.chip{background:#F1F5F9;color:#334155;font-size:12.5px;font-weight:600;padding:7px 13px;border-radius:999px}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.grid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;display:block;background:#F1F5F9}
-p.bio{color:var(--muted);font-size:14px;white-space:pre-wrap}
-ul{list-style:none}
-li{padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
-li:last-child{border-bottom:0}
-li span{display:block;color:var(--muted);font-size:12px;margin-top:2px}
-.cta{display:block;text-align:center;background:linear-gradient(135deg,#10B981,#059669);color:#fff;text-decoration:none;font-weight:700;padding:15px;border-radius:999px;margin-top:22px}
-.cta.alt{background:#fff;color:var(--dark);border:1px solid #E2E8F0}
-.foot{text-align:center;color:var(--muted);font-size:12px;padding:22px 18px 34px}
-.foot a{color:var(--green);font-weight:600}
-.foot .stores{display:inline-block;margin-top:4px}
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75,800&family=IBM+Plex+Mono:wght@500;600&family=Manrope:wght@500;600;700&display=swap">
+<style>${pageCss}</style>
 </head>
 <body>
-<div class="wrap">
-  <div class="hero">
+<div class="page">
+  <div class="photo">
     ${
       photo
         ? `<img src="${esc(photo)}" alt="${esc(data.fullName)}">`
         : `<div class="initials">${esc(initialsOf(data.fullName))}</div>`
     }
   </div>
-  <main class="sheet">
+  <main>
     <h1>${esc(data.fullName)}</h1>
-    ${subtitle ? `<p class="sub">${esc(subtitle)}</p>` : ""}
-    ${
-      data.reviewCount > 0
-        ? `<p class="rating">★ <b>${esc(data.rating.toFixed(1))}</b> <span>(${esc(data.reviewCount)} recenzii)</span></p>`
-        : ""
-    }
     ${
       data.specializations.length
-        ? `<hr><h2>Specializări</h2><div class="chips">${data.specializations
-            .map((s) => `<span class="chip">${esc(s)}</span>`)
+        ? `<div class="pills">${data.specializations
+            .map((s) => `<span class="pill">${esc(s)}</span>`)
             .join("")}</div>`
         : ""
     }
-    ${data.bio ? `<hr><h2>Despre mine</h2><p class="bio">${esc(data.bio)}</p>` : ""}
-    ${data.priceLabel ? `<hr><h2>Prețuri</h2><p class="bio">${esc(data.priceLabel)}</p>` : ""}
+    <p class="facts">${esc(factsLine(data))}</p>
     ${
-      data.gyms.length
-        ? `<hr><h2>Săli disponibile</h2><ul>${data.gyms
+      data.isAvailable === undefined
+        ? ""
+        : data.isAvailable
+          ? `<p class="availability">Primește clienți noi</p>`
+          : `<p class="availability off">Nu primește clienți noi acum</p>`
+    }
+    ${priceSection(data)}
+    ${aboutSection(data)}
+    ${gymsSection(data)}
+    ${resultsSection(data)}
+    ${credentialsSection(data.credentialImages)}
+    ${
+      others.length
+        ? `<section>${sectionHead("Alte moduri de contact")}<div class="others">${others
             .map(
-              (g) =>
-                `<li>${esc(g.name)}${g.city ? `<span>${esc(g.city)}</span>` : ""}</li>`
+              (o) =>
+                `<a class="btn outline" href="${esc(o.url)}" rel="nofollow noopener">${o.channel}</a>`
             )
-            .join("")}</ul>`
-        : ""
-    }
-    ${imageSection("Certificări", data.credentialImages)}
-    ${
-      whatsapp
-        ? `<a class="cta" href="${esc(whatsapp)}" rel="nofollow noopener">Contactează-l pe WhatsApp</a>`
-        : ""
-    }
-    ${
-      instagram
-        ? `<a class="cta${whatsapp ? " alt" : ""}" href="${esc(instagram)}" rel="nofollow noopener">Vezi pe Instagram</a>`
+            .join("")}</div></section>`
         : ""
     }
   </main>
@@ -196,31 +377,23 @@ li span{display:block;color:var(--muted);font-size:12px;margin-top:2px}
     Descarcă aplicația:
     ${
       appleUrl || playUrl
-        ? `<span class="stores">${[
+        ? [
             appleUrl ? `<a href="${esc(appleUrl)}" rel="nofollow noopener">iPhone</a>` : "",
             playUrl ? `<a href="${esc(playUrl)}" rel="nofollow noopener">Android</a>` : "",
           ]
             .filter(Boolean)
-            .join(" · ")}</span>`
+            .join(" · ")
         : "Salvio"
     }
   </p>
 </div>
+${
+  primary
+    ? `<div class="bar"><a class="btn primary" href="${esc(primary.url)}" rel="nofollow noopener">Scrie-i pe ${primary.channel}</a></div>`
+    : ""
+}
 </body>
 </html>`;
-};
-
-/**
- * Image grid for gallery / credential photos. Every URL goes through safeUrl:
- * these come from S3 today, but the column is a plain VARCHAR the trainer's
- * uploads write into, so it is treated as untrusted like every other field here.
- */
-const imageSection = (title: string, urls?: string[] | null): string => {
-  const safe = (urls ?? []).map(safeUrl).filter((url): url is string => Boolean(url));
-  if (!safe.length) return "";
-  return `<hr><h2>${esc(title)}</h2><div class="grid">${safe
-    .map((url) => `<img src="${esc(url)}" alt="${esc(title)}" loading="lazy">`)
-    .join("")}</div>`;
 };
 
 const initialsOf = (fullName: string): string =>
@@ -231,7 +404,7 @@ const initialsOf = (fullName: string): string =>
     .map((part) => part[0]?.toUpperCase() ?? "")
     .join("") || "?";
 
-/** Minimal 404, same shell, so a dead link doesn't look broken. */
+/** Minimal 404, same type and colours, so a dead link doesn't look broken. */
 export const renderNotFound = (options: PageOptions): string => `<!DOCTYPE html>
 <html lang="ro">
 <head>
@@ -239,10 +412,14 @@ export const renderNotFound = (options: PageOptions): string => `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Profil inexistent | Salvio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75,800&family=Manrope:wght@500;700&display=swap">
 <style>
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}
-h1{font-size:20px;margin-bottom:8px}p{color:#64748B;font-size:14px}
-a{color:#10B981}
+body{font-family:"Manrope","Segoe UI",system-ui,sans-serif;font-weight:500;background:#F8FAFC;color:#0F172A;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}
+h1{font-family:"Archivo","Arial Narrow",sans-serif;font-stretch:75%;font-weight:800;text-transform:uppercase;font-size:32px;line-height:36px;margin-bottom:8px}
+p{color:#64748B;font-size:15px}
+a{color:#047857;font-weight:700;text-decoration:none}
 </style>
 </head>
 <body>
