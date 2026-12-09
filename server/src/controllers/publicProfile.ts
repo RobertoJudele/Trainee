@@ -5,6 +5,8 @@ import { Gym } from "../models/gym";
 import { TrainerGym } from "../models/trainerGym";
 import { Specialization } from "../models/specialization";
 import { TrainerImage } from "../models/trainerImage";
+import { TrainerPackage } from "../models/trainerPackage";
+import { TrainerTransformation } from "../models/trainerTransformation";
 import { publicWebBaseUrl } from "../utils/publicUrl";
 import { appleStoreUrl, playStoreUrl } from "../utils/storeLinks";
 import {
@@ -61,10 +63,31 @@ export const getPublicTrainerPage = async (req: Request, res: Response) => {
       return;
     }
 
-    const trainerGyms = await TrainerGym.findAll({
-      where: { trainerId: trainer.id },
-      include: [{ model: Gym, attributes: ["name", "city"] }],
-    });
+    // Same rows the app's trainer page reads: only the gyms the trainer is still
+    // available at, packages in the trainer's order, transformations in theirs.
+    // Separate queries rather than more includes, which would multiply the rows.
+    const [trainerGyms, packages, transformations] = await Promise.all([
+      TrainerGym.findAll({
+        where: { trainerId: trainer.id, isAvailable: true },
+        include: [{ model: Gym, attributes: ["name", "city"] }],
+      }),
+      TrainerPackage.findAll({
+        where: { trainerId: trainer.id },
+        attributes: ["name", "price", "sessionCount"],
+        order: [
+          ["sortOrder", "ASC"],
+          ["createdAt", "ASC"],
+        ],
+      }),
+      TrainerTransformation.findAll({
+        where: { trainerId: trainer.id },
+        attributes: ["beforeImageUrl", "afterImageUrl", "description"],
+        order: [
+          ["displayOrder", "ASC"],
+          ["createdAt", "ASC"],
+        ],
+      }),
+    ]);
 
     const anyTrainer = trainer as unknown as {
       user?: { firstName?: string; lastName?: string; profileImageUrl?: string | null };
@@ -88,6 +111,7 @@ export const getPublicTrainerPage = async (req: Request, res: Response) => {
     const data: PublicProfileData = {
       slug,
       fullName,
+      firstName: anyTrainer.user?.firstName ?? null,
       photoUrl: anyTrainer.user?.profileImageUrl ?? null,
       bio: trainer.bio ?? null,
       city: trainer.locationCity ?? null,
@@ -100,8 +124,17 @@ export const getPublicTrainerPage = async (req: Request, res: Response) => {
         .filter((gym): gym is { name: string; city?: string | null } => Boolean(gym?.name))
         .map((gym) => ({ name: gym.name, city: gym.city ?? null })),
       credentialImages: imageUrls("credential"),
-      priceLabel: formatPrice(trainer.sessionRate),
+      transformations: transformations.map((t) => ({
+        beforeImageUrl: t.beforeImageUrl,
+        afterImageUrl: t.afterImageUrl,
+        description: t.description,
+      })),
+      sessionRate: trainer.sessionRate ?? null,
+      packages: packages.map((p) => ({ name: p.name, price: p.price, sessionCount: p.sessionCount })),
+      freeFirstSession: Boolean(trainer.freeFirstSession),
+      isAvailable: trainer.isAvailable !== false,
       instagramUrl: trainer.instagramUrl ?? null,
+      facebookUrl: trainer.facebookUrl ?? null,
       whatsappUrl: trainer.whatsappUrl ?? null,
     };
 
@@ -113,10 +146,4 @@ export const getPublicTrainerPage = async (req: Request, res: Response) => {
     console.error(`Public trainer page failed for slug "${slug}":`, error);
     res.status(500).type("html").send(renderNotFound(pageOptions()));
   }
-};
-
-const formatPrice = (sessionRate?: number | string | null): string | null => {
-  const price = Number(sessionRate);
-  if (!Number.isFinite(price) || price <= 0) return null;
-  return `De la ${Math.round(price * 100) / 100} lei/ședință`;
 };

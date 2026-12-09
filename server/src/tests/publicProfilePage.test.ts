@@ -9,17 +9,25 @@ import {
 const baseData: PublicProfileData = {
   slug: "andrei-popescu",
   fullName: "Andrei Popescu",
+  firstName: "Andrei",
   photoUrl: "https://cdn.example.com/a.jpg",
-  bio: "Te ajut să îți atingi obiectivele.",
+  bio: "Te ajut să îți atingi obiectivele. Lucrez mai ales cu începători.",
   city: "Cluj-Napoca",
   experienceYears: 5,
   rating: 4.8,
   reviewCount: 32,
   specializations: ["Forță", "HIIT"],
   gyms: [{ name: "World Class", city: "Cluj-Napoca" }],
-  priceLabel: "De la 120 lei/ședință",
+  sessionRate: 200,
+  packages: [
+    { name: "O ședință", price: 120, sessionCount: 1 },
+    { name: "Pachet 10", price: 1000, sessionCount: 10 },
+  ],
+  freeFirstSession: false,
+  isAvailable: true,
   instagramUrl: "https://instagram.com/andrei",
-  whatsappUrl: "https://wa.me/40721234567",
+  facebookUrl: null,
+  whatsappUrl: "+40721234567",
 };
 
 const options = {
@@ -68,16 +76,22 @@ describe("safeUrl", () => {
 });
 
 describe("renderPublicProfile", () => {
-  it("renders the trainer's details", () => {
+  it("renders the trainer's details the way the app's trainer page does", () => {
     const html = renderPublicProfile(baseData, options);
     expect(html).toContain("Andrei Popescu");
-    expect(html).toContain("Cluj-Napoca");
-    expect(html).toContain("5 ani experiență");
-    expect(html).toContain("4.8");
-    expect(html).toContain("32 recenzii");
     expect(html).toContain("Forță");
+    expect(html).toContain("5 ani experiență");
+    expect(html).toContain("4,8 din 32 de recenzii");
+    expect(html).toContain("Primește clienți noi");
+    expect(html).toContain("Unde antrenează");
     expect(html).toContain("World Class");
-    expect(html).toContain("De la 120 lei/ședință");
+  });
+
+  it("loads the Salvio type families", () => {
+    const html = renderPublicProfile(baseData, options);
+    expect(html).toContain("fonts.googleapis.com/css2?family=Archivo");
+    expect(html).toContain("Manrope");
+    expect(html).toContain("IBM+Plex+Mono");
   });
 
   it("sets canonical and Open Graph tags for link previews", () => {
@@ -133,27 +147,23 @@ describe("renderPublicProfile", () => {
     expect(html).toContain("&quot;");
   });
 
-  it("escapes specialization and gym names too", () => {
+  it("escapes specialization, gym and package names too", () => {
     const html = renderPublicProfile(
       {
         ...baseData,
         specializations: ["<img src=x onerror=alert(1)>"],
         gyms: [{ name: "<b>Gym</b>", city: "<i>Cluj</i>" }],
+        packages: [
+          { name: "<u>Pachet</u>", price: 1000, sessionCount: 10 },
+          { name: "O ședință", price: 120, sessionCount: 1 },
+        ],
       },
       options
     );
     expect(html).not.toContain("<img src=x");
     expect(html).not.toContain("<b>Gym</b>");
+    expect(html).not.toContain("<u>Pachet</u>");
     expect(html).toContain("&lt;img");
-  });
-
-  it("drops a javascript: social link instead of rendering it", () => {
-    const html = renderPublicProfile(
-      { ...baseData, instagramUrl: "javascript:alert(1)", whatsappUrl: null },
-      options
-    );
-    expect(html).not.toContain("javascript:");
-    expect(html).not.toContain("Vezi pe Instagram");
   });
 
   it("falls back to initials when there is no photo", () => {
@@ -168,18 +178,20 @@ describe("renderPublicProfile", () => {
       {
         ...baseData,
         bio: null,
+        city: null,
         specializations: [],
         gyms: [],
-        priceLabel: null,
+        sessionRate: null,
+        packages: [],
         reviewCount: 0,
       },
       options
     );
-    expect(html).not.toContain("Despre mine");
-    expect(html).not.toContain("Specializări");
-    expect(html).not.toContain("Săli disponibile");
-    expect(html).not.toContain("Prețuri");
-    expect(html).not.toContain("recenzii");
+    expect(html).not.toContain("Despre");
+    expect(html).not.toContain("Unde antrenează");
+    expect(html).not.toContain("o ședință");
+    expect(html).not.toContain("Rezultate clienți");
+    expect(html).toContain("încă fără recenzii pe Salvio");
   });
 
   it("keeps the meta description within a sensible snippet length", () => {
@@ -187,6 +199,98 @@ describe("renderPublicProfile", () => {
     const match = html.match(/<meta name="description" content="([^"]*)"/);
     expect(match).not.toBeNull();
     expect(match![1].length).toBeLessThanOrEqual(155);
+  });
+
+  it("says when the trainer isn't taking new clients", () => {
+    const html = renderPublicProfile({ ...baseData, isAvailable: false }, options);
+    expect(html).toContain("Nu primește clienți noi acum");
+    expect(html).not.toContain("Primește clienți noi<");
+  });
+
+  it("titles the bio with the first name and quotes its first sentence", () => {
+    const html = renderPublicProfile(baseData, options);
+    expect(html).toContain("Despre Andrei");
+    expect(html).toContain("„Te ajut să îți atingi obiectivele.”");
+    expect(html).toContain("Lucrez mai ales cu începători.");
+  });
+});
+
+describe("renderPublicProfile prices", () => {
+  it("quotes the packages, not the old session rate", () => {
+    // session_rate is a leftover trainers can no longer edit. The app ignores it
+    // once there are packages; the web page used to show it anyway.
+    const html = renderPublicProfile(baseData, options);
+    expect(html).toContain("de la 100 lei o ședință");
+    expect(html).toContain("10 × 100 lei");
+    expect(html).toContain("1000 lei");
+    expect(html).not.toContain("200 lei");
+  });
+
+  it("drops «de la» for a single price and says there are no packages", () => {
+    const html = renderPublicProfile(
+      { ...baseData, packages: [{ name: "O ședință", price: 120, sessionCount: 1 }] },
+      options
+    );
+    expect(html).toContain("120 lei o ședință");
+    expect(html).not.toContain("de la 120");
+    expect(html).toContain("Doar ședințe individuale, fără pachete.");
+  });
+
+  it("falls back to the session rate when there are no packages", () => {
+    const html = renderPublicProfile({ ...baseData, packages: [], sessionRate: 150 }, options);
+    expect(html).toContain("150 lei o ședință");
+  });
+
+  it("writes decimals with a comma", () => {
+    const html = renderPublicProfile(
+      { ...baseData, packages: [{ name: "Pachet 4", price: 450, sessionCount: 4 }] },
+      options
+    );
+    expect(html).toContain("112,5 lei o ședință");
+  });
+
+  it("shows the free first session badge only when the trainer offers it", () => {
+    expect(renderPublicProfile({ ...baseData, freeFirstSession: true }, options)).toContain(
+      "Prima ședință gratis"
+    );
+    expect(renderPublicProfile(baseData, options)).not.toContain("Prima ședință gratis");
+  });
+
+  it("names who sets the prices", () => {
+    expect(renderPublicProfile(baseData, options)).toContain("Prețurile le stabilește Andrei.");
+  });
+});
+
+describe("renderPublicProfile contact", () => {
+  it("opens WhatsApp with the message pre-filled, even from a bare phone number", () => {
+    const html = renderPublicProfile(baseData, options);
+    expect(html).toContain("Scrie-i pe WhatsApp");
+    expect(html).toContain('href="https://wa.me/40721234567?text=Bun%C4%83%2C%20Andrei!');
+    expect(html).not.toContain("Contactează-l");
+  });
+
+  it("uses Instagram as the main contact when there is no WhatsApp", () => {
+    const html = renderPublicProfile({ ...baseData, whatsappUrl: null }, options);
+    expect(html).toContain("Scrie-i pe Instagram");
+    expect(html).toContain('href="https://instagram.com/andrei"');
+  });
+
+  it("lists the other channels under «Alte moduri de contact»", () => {
+    const html = renderPublicProfile(
+      { ...baseData, facebookUrl: "facebook.com/andrei.popescu" },
+      options
+    );
+    expect(html).toContain("Alte moduri de contact");
+    expect(html).toContain('href="https://facebook.com/andrei.popescu"');
+  });
+
+  it("drops a javascript: social link instead of rendering it", () => {
+    const html = renderPublicProfile(
+      { ...baseData, instagramUrl: "javascript:alert(1)", whatsappUrl: null },
+      options
+    );
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain("Scrie-i pe Instagram");
   });
 });
 
@@ -199,7 +303,7 @@ describe("renderPublicProfile images", () => {
       },
       options
     );
-    expect(html).toContain("Certificări");
+    expect(html).toContain("Certificări și premii");
     expect(html).toContain('src="https://cdn.example.com/c1.jpg"');
   });
 
@@ -210,5 +314,52 @@ describe("renderPublicProfile images", () => {
     );
     expect(html).not.toContain("Certificări");
     expect(html).not.toContain("javascript:");
+  });
+
+  it("shows client transformations with before and after photos", () => {
+    const html = renderPublicProfile(
+      {
+        ...baseData,
+        transformations: [
+          {
+            beforeImageUrl: "https://cdn.example.com/b1.jpg",
+            afterImageUrl: "https://cdn.example.com/a1.jpg",
+            description: "−12 kg în 4 luni",
+          },
+        ],
+      },
+      options
+    );
+    expect(html).toContain("Rezultate clienți");
+    expect(html).toContain('src="https://cdn.example.com/b1.jpg"');
+    expect(html).toContain('src="https://cdn.example.com/a1.jpg"');
+    expect(html).toContain("Înainte");
+    expect(html).toContain("După");
+    expect(html).toContain("−12 kg în 4 luni");
+  });
+
+  it("drops a transformation whose photos aren't http(s), and escapes captions", () => {
+    const html = renderPublicProfile(
+      {
+        ...baseData,
+        transformations: [
+          {
+            beforeImageUrl: "javascript:alert(1)",
+            afterImageUrl: "https://cdn.example.com/a1.jpg",
+            description: "ascuns",
+          },
+          {
+            beforeImageUrl: "https://cdn.example.com/b2.jpg",
+            afterImageUrl: "https://cdn.example.com/a2.jpg",
+            description: "<script>x</script>",
+          },
+        ],
+      },
+      options
+    );
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain("ascuns");
+    expect(html).not.toContain("<script>x");
+    expect(html).toContain("&lt;script&gt;x");
   });
 });
