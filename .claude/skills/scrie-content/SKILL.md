@@ -47,13 +47,19 @@ AskUserQuestion nu e disponibil? Pune aceeași întrebare în text și așteapt�
 ## Valabile mereu, indiferent de reguli
 
 - **„Antrenor” sau „antrenoare” în prima secundă**, și în textul de pe ecran, și în voce. Un hook care s-ar potrivi oricărei afaceri e greșit.
-- Text pe ecran din primul cadru și voce de la 0.0s. Hook-ul apare ca propoziție întreagă, nu cuvânt cu cuvânt. Postarea 1 a pierdut 50% din oameni în 2s.
+- Text pe ecran din primul cadru, ca propoziție întreagă, nu cuvânt cu cuvânt. Postarea 1 a pierdut 50% din oameni în 2s.
+- Vocea pornește de la 0.0s sau după un hook vizual de maxim ~1.5s. Utilizatorul vrea să testeze hook-ul vizual, așa că scrie în titlul scriptului ce variantă e, ca să comparăm skip rate-ul.
 - Valoarea pentru antrenor apare în primele ~5s, fără poveste înainte. La postarea 1 a apărut abia la 13.7s.
 - CTA, identic cu bio-ul: „Clienții din sala ta te văd mai ușor. Link în bio.”
 - Scrii doar ce e adevărat despre produs. Verifică în `.agents/product-marketing.md`. Capcane cunoscute:
   - filtrul după gen e în căutare, nu pe hartă;
   - recenziile vin doar de la clienții reali ai antrenorului;
-  - nu promiți niciodată „o să ai clienți”.
+  - nu promiți niciodată „o să ai clienți”;
+  - „clienți gratis” e fals, pentru că antrenorii plătesc. Ce e adevărat (oferta de pe landing, `server/src/services/trainerLandingPage.ts`): nu plătești nimic până nu-ți vine primul client prin Salvio, apoi încă 30 de zile gratuite, apoi 49,99 lei pe lună. Recitește oferta de acolo înainte s-o folosești, poate s-a schimbat.
+
+## Banca de idei
+
+Înainte să propui hook-uri sau subiecte, citește `idei.md` din folderul skill-ului. Acolo sunt ideile utilizatorului, cu varianta corectă a fiecăreia.
 
 ## Formatul scriptului
 
