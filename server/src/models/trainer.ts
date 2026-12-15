@@ -27,11 +27,18 @@ import { TrainerTransformation } from "./trainerTransformation";
 import { TrainerPackage } from "./trainerPackage";
 import { Review } from "./review";
 import { activeSubscriptionWhere } from "../services/billing/activeSubscriptionScope";
+import { mockVisibilityWhere } from "../utils/mockTrainer";
+import { Op } from "sequelize";
 
 @Scopes(() => ({
   // Only trainers whose subscription is active per resolveEntitlement.
   // Function scope → evaluated per query, so `now` is always fresh.
   active: () => ({ where: activeSubscriptionWhere() }),
+  // Hides other accounts' mock trainers (see utils/mockTrainer.ts). Nested
+  // under Op.and so it never collides with a caller's own Op.or (text search).
+  visibleTo: (viewerUserId: number | null) => ({
+    where: { [Op.and]: [mockVisibilityWhere(viewerUserId)] },
+  }),
 }))
 @Table({
   tableName: "trainer_profiles",
@@ -41,6 +48,16 @@ export class Trainer extends Model<
   TrainerProfileAttributes,
   TrainerProfileCreationAttributes
 > {
+  /**
+   * The only way to scope a list of trainers shown to someone: an active
+   * subscription, and no other account's mock. `viewerUserId` is the logged-in
+   * viewer, or null for anonymous callers and public web pages.
+   * noUnscopedTrainerListing.test.ts keeps a bare scope("active") from coming back.
+   */
+  static listedFor(viewerUserId: number | null) {
+    return Trainer.scope(["active", { method: ["visibleTo", viewerUserId] }]);
+  }
+
   @Column({ type: DataType.INTEGER, primaryKey: true, autoIncrement: true })
   id!: number;
 
@@ -123,6 +140,14 @@ export class Trainer extends Model<
   @Default(false)
   @Column({ type: DataType.BOOLEAN, field: "free_first_session" })
   freeFirstSession!: boolean;
+
+  // A profile Robi builds to show a recruit how they'd look on the map. Set at
+  // creation from the account's email domain (MOCK_TRAINER_EMAIL_DOMAINS) and
+  // visible only to that account: every listing goes through listedFor().
+  @AllowNull(false)
+  @Default(false)
+  @Column({ type: DataType.BOOLEAN, field: "is_mock" })
+  isMock!: boolean;
 
   @Column({ type: DataType.GEOMETRY("POINT", 4326), field: "location" })
   location?: {

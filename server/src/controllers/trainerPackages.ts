@@ -2,6 +2,8 @@ import { Response } from "express";
 import { AuthenticatedRequest } from "../types/common";
 import { sendError, sendSuccess } from "../utils/response";
 import { Trainer } from "../models/trainer";
+import { Op } from "sequelize";
+import { mockVisibilityWhere } from "../utils/mockTrainer";
 import { TrainerPackage } from "../models/trainerPackage";
 
 const MAX_PACKAGES = 5;
@@ -37,6 +39,16 @@ export const getTrainerPackages = async (
     const trainerId = Number(req.params.trainerId);
     if (!Number.isFinite(trainerId)) {
       sendError(res, 400, "Invalid trainer id");
+      return;
+    }
+
+    // Another account's mock trainer is "not found", like a wrong id.
+    const visibleTrainer = await Trainer.findOne({
+      where: { [Op.and]: [{ id: trainerId }, mockVisibilityWhere(req.user?.id ?? null)] },
+      attributes: ["id"],
+    });
+    if (!visibleTrainer) {
+      sendError(res, 404, "Trainer not found");
       return;
     }
 

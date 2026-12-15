@@ -11,7 +11,7 @@ import {
   reviewGymStaff,
   listGymStaffRequests,
 } from "../controllers/gym";
-import { authenticate } from "../middleware/auth";
+import { authenticate, optionalAuthenticate } from "../middleware/auth";
 import { requireAdmin } from "../middleware/authorization";
 import { subscription } from "../middleware/subscription";
 import { publicReadRateLimit } from "../middleware/rateLimitProfiles";
@@ -31,6 +31,8 @@ const router = express.Router();
 router.get(
   "/",
   publicReadRateLimit,
+  // Optional: a logged-in owner of a mock trainer sees it on the map.
+  optionalAuthenticate,
   gymListQueryValidation,
   handleValidationErrors,
   getAllGyms
@@ -45,6 +47,7 @@ router.get(
 router.get(
   "/:gymId",
   publicReadRateLimit,
+  optionalAuthenticate,
   gymIdParamValidation,
   handleValidationErrors,
   getGymById

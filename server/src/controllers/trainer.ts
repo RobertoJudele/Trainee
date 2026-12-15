@@ -20,6 +20,7 @@ import { TrainerGym } from "../models/trainerGym";
 import { Gym } from "../models/gym";
 import { stripe } from "../config/stripe";
 import { makeUniqueSlug, trainerSlugBase } from "../utils/slug";
+import { isMockTrainerEmail, mockVisibilityWhere } from "../utils/mockTrainer";
 import { trainerPublicUrl } from "../utils/publicUrl";
 import { trackTrainerProfileView } from "../services/profileViewTracking";
 import { ProfileViewEvent } from "../models/profileViewEvent";
@@ -312,6 +313,8 @@ export const createTrainer = async (
           stripeCustomerId,
           stripeSubscriptionId,
           subscriptionStatus,
+          // In the same insert, so a mock is never public, not even for a moment.
+          isMock: isMockTrainerEmail(user.email),
         },
         { transaction }
       );
@@ -388,8 +391,14 @@ export const recordContact = async (
   try {
     const identifier = String(req.params.trainerId).trim();
     const numericId = Number(identifier);
+    // Another account's mock trainer is "not found", like a wrong id.
     const trainer = await Trainer.findOne({
-      where: /^\d+$/.test(identifier) ? { id: numericId } : { publicId: identifier },
+      where: {
+        [Op.and]: [
+          /^\d+$/.test(identifier) ? { id: numericId } : { publicId: identifier },
+          mockVisibilityWhere(typeof req.user?.id === "number" ? req.user.id : null),
+        ],
+      },
     });
 
     if (!trainer) {
@@ -430,7 +439,8 @@ export const getTrainer = async (
       : { publicId: trainerIdentifier };
 
     const trainer = await Trainer.findOne({
-      where: trainerWhere,
+      // Another account's mock trainer is "not found", like a wrong id.
+      where: { [Op.and]: [trainerWhere, mockVisibilityWhere(req.user?.id ?? null)] },
       attributes: [
         "id",
         "publicId",
@@ -878,7 +888,7 @@ export const searchTrainers = async (
       limit = "20",
     } = req.query;
 
-    // Active-subscription filtering is applied via Trainer.scope("active") on
+    // Active-subscription and mock filtering is applied via Trainer.listedFor() on
     // every query below — do not hand-roll it here (keeps one source of truth).
     const trainerWhere: any = {};
     const userWhere: any = {};
@@ -891,6 +901,8 @@ export const searchTrainers = async (
     if (blockedUserIds.length > 0) {
       trainerWhere.userId = { [Op.notIn]: blockedUserIds };
     }
+    // Only the viewer's own mock trainer, if any, joins the results.
+    const searchViewerId: number | null = req.user?.id ?? null;
 
     const latValue = toFiniteNumber(lat);
     const lngValue = toFiniteNumber(lng);
@@ -1071,7 +1083,7 @@ export const searchTrainers = async (
       });
       const userIds = userMatches.map((u: any) => u.id);
 
-      const trainersByName = await Trainer.scope("active").findAll({
+      const trainersByName = await Trainer.listedFor(searchViewerId).findAll({
         where: { userId: { [Op.in]: userIds } },
         attributes: ["id"],
       });
@@ -1081,7 +1093,7 @@ export const searchTrainers = async (
       const { [Op.or]: bioOr, ...restWhere } = trainerWhere;
       const bioTrainerWhere = { ...restWhere, [Op.or]: bioOr };
 
-      const trainersByBio = await Trainer.scope("active").findAll({
+      const trainersByBio = await Trainer.listedFor(searchViewerId).findAll({
         where: bioTrainerWhere,
         attributes: ["id"],
       });
@@ -1186,7 +1198,7 @@ export const searchTrainers = async (
           ? [[Sequelize.literal('"minSessionPrice"'), safeSortOrder], ["rankingScore", "DESC"]]
           : [[resolvedSortBy, safeSortOrder]];
 
-    const { count, rows } = await Trainer.scope("active").findAndCountAll({
+    const { count, rows } = await Trainer.listedFor(searchViewerId).findAndCountAll({
       where: finalTrainerWhere,
       limit: parseInt(limit),
       offset,
