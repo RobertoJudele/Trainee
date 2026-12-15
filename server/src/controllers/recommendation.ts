@@ -91,7 +91,7 @@ export const suggestTrainers = async (req: Request<{}, {}, {}, SuggestQuery>, re
 
     const blockedUserIds = await getMutuallyBlockedUserIds(req.user.id);
 
-    const trainers = await Trainer.scope("active").findAll({
+    const trainers = await Trainer.listedFor(req.user.id).findAll({
       ...(blockedUserIds.length > 0 && {
         where: { userId: { [Op.notIn]: blockedUserIds } },
       }),

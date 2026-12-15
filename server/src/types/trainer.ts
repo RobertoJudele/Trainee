@@ -18,6 +18,7 @@ export interface TrainerProfileAttributes {
   whatsappUrl?: string;
   contactNameDative?: string | null;
   freeFirstSession?: boolean;
+  isMock?: boolean;
   location?: {
     type: "Point";
     coordinates: [number, number];
@@ -72,6 +73,7 @@ export interface TrainerProfileCreationAttributes {
   whatsappUrl?: string;
   contactNameDative?: string | null;
   freeFirstSession?: boolean;
+  isMock?: boolean;
   location?: {
     type: "Point";
     coordinates: [number, number];
