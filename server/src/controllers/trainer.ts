@@ -47,7 +47,10 @@ import { billingService } from "../services/billing";
 import { getMutuallyBlockedUserIds } from "../services/userBlocks";
 import { recordTrainerContact } from "../services/trainerContactAlerts";
 import { getRequestIp } from "../services/posterScanCounting";
-import { TrainerContactChannel } from "../models/trainerContactEvent";
+import { TrainerContactChannel, TrainerContactEvent } from "../models/trainerContactEvent";
+import { TrainerClient } from "../models/trainerClient";
+import { ClientSessionPack } from "../models/clientSessionPack";
+import { TrainerInviteCode } from "../models/trainerInviteCode";
 
 const billingClock = new SystemClock();
 
@@ -598,6 +601,13 @@ export const cascadeDeleteTrainer = async (
 
   await TrainerScheduleSlot.destroy({ where: { trainerId }, transaction: t });
   await TrainerWorkingHour.destroy({ where: { trainerId }, transaction: t });
+  // ON DELETE NO ACTION in the database: left in place, they made Postgres refuse
+  // to delete any trainer who had shared an invite code, connected a client,
+  // given a session pack or had a contact tap.
+  await TrainerClient.destroy({ where: { trainerId }, transaction: t });
+  await ClientSessionPack.destroy({ where: { trainerId }, transaction: t });
+  await TrainerInviteCode.destroy({ where: { trainerId }, transaction: t });
+  await TrainerContactEvent.destroy({ where: { trainerId }, transaction: t });
   await TrainerBlockedDate.destroy({ where: { trainerId }, transaction: t });
   await TrainerGym.destroy({ where: { trainerId }, transaction: t });
   await TrainerImage.destroy({ where: { trainerId }, transaction: t });

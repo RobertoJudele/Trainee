@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useGenerateMyCheckInCodeMutation, useGetMyScheduleQuery, useUnassignClientFromSlotMutation } from "../features/schedule/scheduleApiSlice";
 import { useGetMyPacksQuery } from "../features/schedule/clientPackApiSlice";
 import { useGetMyTrainersQuery, useRedeemTrainerInviteMutation } from "../features/trainer/trainerInviteApiSlice";
@@ -354,6 +354,13 @@ export default function MyScheduleScreen() {
       animationType="slide"
       onRequestClose={() => setConnectVisible(false)}
     >
+      {/* A Modal is not resized by the keyboard, so without this the bottom
+          sheet stayed put and the code field sat under the keyboard. Same
+          setup as BottomSheet in SchedulePrimitives. */}
+      <KeyboardAvoidingView
+        style={styles.sheetKeyboard}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
       <Pressable style={styles.sheetOverlay} onPress={() => setConnectVisible(false)}>
         <Pressable style={styles.sheet} onPress={() => {}}>
           <View style={styles.cardHeader}>
@@ -412,6 +419,7 @@ export default function MyScheduleScreen() {
           )}
         </Pressable>
       </Pressable>
+      </KeyboardAvoidingView>
     </Modal>
     </View>
   );
@@ -499,6 +507,7 @@ const styles = StyleSheet.create({
   },
   cancelBtnDisabled: { opacity: 0.5 },
   cancelBtnText: { ...typography.button, fontSize: 14, color: theme.colors.error },
+  sheetKeyboard: { flex: 1 },
   sheetOverlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.35)", justifyContent: "flex-end" },
   sheet: {
     backgroundColor: theme.colors.surface,
