@@ -248,9 +248,6 @@ export const createTrainer = async (
       return;
     }
 
-    user.role = UserRole.TRAINER;
-    if (gender) user.sex = gender;
-    await user.save();
     const currentDate = new Date();
     const trialEndsAt = currentDate;
     // In revenuecat_only mode nobody can ever pay through Stripe, so creating a
@@ -285,28 +282,56 @@ export const createTrainer = async (
       async (candidate) => (await Trainer.count({ where: { slug: candidate } })) > 0
     );
 
-    const trainer = await Trainer.create({
-      userId: userId,
-      slug,
-      bio: profileData.bio,
-      experienceYears: profileData.experienceYears,
-      hourlyRate: profileData.hourlyRate,
-      sessionRate: profileData.sessionRate,
-      locationCity: profileData.locationCity,
-      locationState: profileData.locationState,
-      locationCountry: profileData.locationCountry,
-      latitude: profileData.latitude,
-      longitude: profileData.longitude,
-      instagramUrl: profileData.instagramUrl,
-      facebookUrl: profileData.facebookUrl,
-      whatsappUrl: profileData.whatsappUrl,
-      location: trainerLocation ?? undefined,
-      trialEndsAt,
-      stripeCustomerId,
-      stripeSubscriptionId,
-      subscriptionStatus,
-      // In the same insert, so a mock is never public, not even for a moment.
-      isMock: isMockTrainerEmail(user.email),
+    // The role and the trainer row are written together or not at all. The role
+    // used to be saved first, on its own, so any failure after it (a bio over the
+    // old VARCHAR(255)) left a "trainer" with no trainer profile: the app showed
+    // "No trainer found" behind a Login button, and every retry answered "You are
+    // a trainer already".
+    const trainer = await sequelize.transaction(async (transaction) => {
+      user.role = UserRole.TRAINER;
+      if (gender) user.sex = gender;
+      await user.save({ transaction });
+
+      const created = await Trainer.create(
+        {
+          userId: userId,
+          slug,
+          bio: profileData.bio,
+          experienceYears: profileData.experienceYears,
+          hourlyRate: profileData.hourlyRate,
+          sessionRate: profileData.sessionRate,
+          locationCity: profileData.locationCity,
+          locationState: profileData.locationState,
+          locationCountry: profileData.locationCountry,
+          latitude: profileData.latitude,
+          longitude: profileData.longitude,
+          instagramUrl: profileData.instagramUrl,
+          facebookUrl: profileData.facebookUrl,
+          whatsappUrl: profileData.whatsappUrl,
+          location: trainerLocation ?? undefined,
+          trialEndsAt,
+          stripeCustomerId,
+          stripeSubscriptionId,
+          subscriptionStatus,
+          // In the same insert, so a mock is never public, not even for a moment.
+          isMock: isMockTrainerEmail(user.email),
+        },
+        { transaction }
+      );
+
+      if (specializationIds && specializationIds.length > 0) {
+        const uniqueSpecializationIds = [...new Set(specializationIds)];
+        await TrainerSpecialization.bulkCreate(
+          uniqueSpecializationIds.map((specializationId) => ({
+            trainerId: created.id,
+            specializationId,
+            experienceLevel: "beginner",
+          })),
+          { transaction }
+        );
+      }
+
+      return created;
     });
 
     // Free access until converted. Awaited: trialEndsAt above is already in the
@@ -314,21 +339,11 @@ export const createTrainer = async (
     // endpoint behind the `subscription` middleware answers 402 — which silently
     // ate the packages the app posts right after signup. Only the local write is
     // awaited; grantFreeAccess pushes to RevenueCat in the background, so a slow
-    // or down RevenueCat still cannot fail or delay signup.
+    // or down RevenueCat still cannot fail or delay signup. After the commit: it
+    // reads the trainer row on its own connection, which cannot see it before.
     await billingService.grantFreeAccess(userId).catch((grantError) => {
       console.error("Free access grant failed", { userId }, grantError);
     });
-
-    if (specializationIds && specializationIds.length > 0) {
-      const uniqueSpecializationIds = [...new Set(specializationIds)];
-      await TrainerSpecialization.bulkCreate(
-        uniqueSpecializationIds.map((specializationId) => ({
-          trainerId: trainer.id,
-          specializationId,
-          experienceLevel: "beginner",
-        }))
-      );
-    }
 
     const trainerWithSpecializations = await Trainer.findByPk(trainer.id, {
       attributes: { exclude: ["id", "userId"] },

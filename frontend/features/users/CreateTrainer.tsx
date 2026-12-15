@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useCreateTrainerMutation } from "./usersApiSlicet";
 import { useDispatch, useSelector } from "react-redux";
-import { selectCurrentToken, selectCurrentTrainer, selectCurrentUser, setCredentials, setTrainerProfile } from "../../features/auth/authSlice";
+import { selectCurrentToken, selectCurrentTrainer, selectCurrentUser, setCredentials } from "../../features/auth/authSlice";
 import { requestTrainerTour } from "../../features/onboarding/onboardingSlice";
 import { router } from "expo-router";
 import { useGetProfileQuery } from "./usersApiSlicet";
@@ -29,6 +29,7 @@ import { useLanguage } from "../../src/lib/i18n/LanguageContext";
 import { ApiEnvelope, TrainerProfileAttributes } from "../../src/types/api";
 import { fonts } from "../../src/lib/fonts";
 import { FieldError } from "../../src/components/ui";
+import { getApiErrorMessage } from "../../src/lib/errors";
 import { useFieldErrors } from "../../src/lib/useFieldErrors";
 export default function CreateTrainer() {
   const { t } = useLanguage();
@@ -135,12 +136,18 @@ export default function CreateTrainer() {
         gender,
       };
 
-      const result = await creatingTrainer(trainerData);
+      // .unwrap() so a failed request reaches the catch. Without it the error came
+      // back as a value nobody checked, and the screen went home as if the profile
+      // existed: a 500 on a long bio left the user still a client, then stuck.
+      const result = await creatingTrainer(trainerData).unwrap();
 
-      const responseData = (result as ApiEnvelope<{ data?: TrainerProfileAttributes }>)?.data?.data;
+      const responseData = (result as ApiEnvelope<TrainerProfileAttributes>)?.data;
       if (responseData && user) {
-        dispatch(setTrainerProfile(responseData));
-        dispatch(setCredentials({ user: { ...user, role: "trainer" }, token: token || "" }));
+        // One dispatch: a role change without a trainer clears the stored one,
+        // so setting the profile first and the role second threw the profile away.
+        dispatch(
+          setCredentials({ user: { ...user, role: "trainer" }, token: token || "", trainer: responseData })
+        );
         // Scoped to this user: an unfinished tour used to leave a global flag
         // that started the trainer walkthrough for whoever signed in next.
         dispatch(requestTrainerTour(user.id));
@@ -166,23 +173,10 @@ export default function CreateTrainer() {
 
       router.replace("/");
     } catch (error: unknown) {
-      const err =
-        typeof error === "object" && error !== null
-          ? (error as Record<string, unknown>)
-          : null;
-      if (!err || !err.originalStatus) {
-        setErrMsg(t("couldNotLoadTrainer"));
-      } else {
-        const resp = (err as { response?: { status?: number } }).response;
-        if (resp?.status === 400) {
-          setErrMsg(t("invalidInput"));
-        } else if (resp?.status === 401) {
-          setErrMsg(t("mustBeLoggedIn"));
-        } else {
-          setErrMsg(t("updateError"));
-        }
-      }
-      errRef.current;
+      // The server's own message: for a rejected field it names the field
+      // ("Experience years must be between 0 and 50."), which no fixed
+      // translation can.
+      setErrMsg(getApiErrorMessage(error, t("updateError")));
     }
   }, [
     bio,
@@ -191,10 +185,14 @@ export default function CreateTrainer() {
     country,
     county,
     exp,
+    gender,
     selectedSpecializationIds,
     creatingTrainer,
     createPackage,
     dispatch,
+    user,
+    token,
+    t,
   ]);
   if (!user) {
     return (
@@ -266,6 +264,7 @@ export default function CreateTrainer() {
                   value={bio}
                   placeholder={t("bioPlaceholderLong")}
                   onChangeText={(v) => { fieldErrors.clear("bio"); setBio(v); }}
+                  maxLength={1000}
                   multiline
                   numberOfLines={4}
                   textAlignVertical="top"

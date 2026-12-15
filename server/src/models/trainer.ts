@@ -83,7 +83,9 @@ export class Trainer extends Model<
   @Column({ type: DataType.INTEGER, field: "user_id" })
   userId!: number;
 
-  @Column(DataType.STRING)
+  // TEXT, not STRING: STRING is VARCHAR(255) and the API allows 1000 characters
+  // (updateTrainerValidation). Existing databases: migrations/012.
+  @Column(DataType.TEXT)
   bio?: string;
 
   @Validate({ min: 0, max: 50 })
