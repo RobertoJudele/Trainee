@@ -18,6 +18,10 @@ import { ProfileViewEvent } from "../models/profileViewEvent";
 import { TrainerScheduleSlot } from "../models/trainerScheduleSlot";
 import { SlotStatus } from "../types/schedule";
 import { cascadeDeleteTrainer } from "./trainer";
+import { TrainerClient } from "../models/trainerClient";
+import { ClientSessionPack } from "../models/clientSessionPack";
+import { UserBlock } from "../models/userBlock";
+import { Op } from "sequelize";
 
 export const updateProfile = async (
   req: AuthenticatedRequest,
@@ -170,6 +174,15 @@ export const deleteProfile = async (req: Request, res: Response) => {
       await Review.destroy({ where: { clientId: userId }, transaction: t });
       await Issue.destroy({ where: { reporterId: userId }, transaction: t });
       await ProfileViewEvent.destroy({ where: { viewerUserId: userId }, transaction: t });
+      // ON DELETE NO ACTION in the database: left in place, they made Postgres
+      // refuse to delete a client connected to a trainer (invite code), holding a
+      // session pack, or in a block either way.
+      await TrainerClient.destroy({ where: { clientId: userId }, transaction: t });
+      await ClientSessionPack.destroy({ where: { clientId: userId }, transaction: t });
+      await UserBlock.destroy({
+        where: { [Op.or]: [{ blockerId: userId }, { blockedId: userId }] },
+        transaction: t,
+      });
 
       // Rows owned by others that merely point back at this user — keep the row, drop the link.
       // Both fields must move together: leaving status untouched orphans the slot
