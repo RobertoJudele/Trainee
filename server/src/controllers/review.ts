@@ -4,6 +4,7 @@ import { ReviewRequest } from "../types/review";
 import { sendError, sendSuccess } from "../utils/response";
 import { getSequelizeValidationErrors } from "../utils/errors";
 import { Trainer } from "../models/trainer";
+import { mockVisibilityWhere } from "../utils/mockTrainer";
 import { Review } from "../models/review";
 import { User } from "../models/user";
 import { TrainerClient } from "../models/trainerClient";
@@ -20,7 +21,10 @@ export const getReviews = async (
       return;
     }
 
-    const trainer = await Trainer.findByPk(trainerId);
+    // Another account's mock trainer is "not found", like a wrong id.
+    const trainer = await Trainer.findOne({
+      where: { [Op.and]: [{ id: trainerId }, mockVisibilityWhere(req.user?.id ?? null)] },
+    });
     if (!trainer) {
       sendError(res, 404, "Trainer not found");
       return;

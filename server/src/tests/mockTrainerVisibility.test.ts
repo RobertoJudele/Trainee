@@ -179,3 +179,55 @@ describe("listings show a mock only to its own account", () => {
     expect(await trainerIds(mock.token)).toContain(mock.trainer.id);
   });
 });
+
+describe("direct links to a mock answer 404 for everyone else", () => {
+  /** A trainer with a slug, made a mock when asked. */
+  const makeTrainer = async (isMock: boolean) => {
+    counter += 1;
+    const t = await createTestTrainer();
+    await t.trainer.update({ isMock, slug: `${isMock ? "mock" : "real"}-link-${counter}-${Date.now()}` });
+    return t;
+  };
+
+  const statuses = async (trainer: Trainer, token?: string) => ({
+    byId: (await request(app).get(`/trainer/${trainer.id}`).set(auth(token))).status,
+    byPublicId: (await request(app).get(`/trainer/${trainer.publicId}`).set(auth(token))).status,
+    contact: (
+      await request(app)
+        .post(`/trainer/${trainer.id}/contact`)
+        .set(auth(token))
+        .send({ channel: "whatsapp" })
+    ).status,
+    packages: (await request(app).get(`/trainer-packages/${trainer.id}`).set(auth(token))).status,
+    reviews: (await request(app).get(`/reviews/${trainer.id}`).set(auth(token))).status,
+    webPage: (await request(app).get(`/t/${trainer.slug}`).set(auth(token))).status,
+  });
+
+  it("404s every direct link to a mock for an anonymous visitor and for another user", async () => {
+    const mock = await makeTrainer(true);
+    const { token: other } = await createTestUser();
+    const all404 = { byId: 404, byPublicId: 404, contact: 404, packages: 404, reviews: 404, webPage: 404 };
+
+    expect(await statuses(mock.trainer)).toEqual(all404);
+    expect(await statuses(mock.trainer, other)).toEqual(all404);
+  });
+
+  it("opens the app's links for the owner, but never the public web page", async () => {
+    const mock = await makeTrainer(true);
+    const owner = await statuses(mock.trainer, mock.token);
+
+    expect(owner.byId).toBe(200);
+    expect(owner.byPublicId).toBe(200);
+    expect(owner.packages).toBe(200);
+    expect(owner.reviews).toBe(200);
+    expect(owner.webPage).toBe(404);
+  });
+
+  it("leaves a real trainer's links open to anyone (control)", async () => {
+    const real = await makeTrainer(false);
+
+    expect(await statuses(real.trainer)).toEqual({
+      byId: 200, byPublicId: 200, contact: 204, packages: 200, reviews: 200, webPage: 200,
+    });
+  });
+});

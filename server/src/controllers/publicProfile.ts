@@ -1,5 +1,7 @@
 import { Request, Response } from "express";
 import { Trainer } from "../models/trainer";
+import { Op } from "sequelize";
+import { mockVisibilityWhere } from "../utils/mockTrainer";
 import { User } from "../models/user";
 import { Gym } from "../models/gym";
 import { TrainerGym } from "../models/trainerGym";
@@ -42,7 +44,9 @@ export const getPublicTrainerPage = async (req: Request, res: Response) => {
     // getPublicTrainerDetails does.
     const trainer = slug
       ? await Trainer.findOne({
-          where: { slug },
+          // A mock trainer never has a public page, not even for its owner:
+          // the web has no app session to tell who is looking.
+          where: { [Op.and]: [{ slug }, mockVisibilityWhere(null)] },
           include: [
             { model: User, attributes: ["firstName", "lastName", "profileImageUrl"] },
             { model: Specialization, attributes: ["name"] },

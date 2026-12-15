@@ -34,6 +34,8 @@ router.get("/analytics", authenticate, subscription, getTrainerAnalytics);
 router.get(
   "/:trainerId",
   publicReadRateLimit,
+  // Optional: a mock trainer's own account may open its page.
+  optionalAuthenticate,
   trainerIdParamValidation,
   handleValidationErrors,
   getTrainer

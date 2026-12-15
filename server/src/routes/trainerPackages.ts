@@ -1,5 +1,5 @@
 import Express from "express";
-import { authenticate } from "../middleware/auth";
+import { authenticate, optionalAuthenticate } from "../middleware/auth";
 import { subscription } from "../middleware/subscription";
 import {
   getTrainerPackages,
@@ -15,7 +15,8 @@ import {
 
 const router = Express.Router();
 
-router.get("/:trainerId", getTrainerPackages);
+// Optional login: a mock trainer's own account may read its packages.
+router.get("/:trainerId", optionalAuthenticate, getTrainerPackages);
 
 router.use(authenticate);
 

@@ -376,8 +376,14 @@ export const recordContact = async (
   try {
     const identifier = String(req.params.trainerId).trim();
     const numericId = Number(identifier);
+    // Another account's mock trainer is "not found", like a wrong id.
     const trainer = await Trainer.findOne({
-      where: /^\d+$/.test(identifier) ? { id: numericId } : { publicId: identifier },
+      where: {
+        [Op.and]: [
+          /^\d+$/.test(identifier) ? { id: numericId } : { publicId: identifier },
+          mockVisibilityWhere(typeof req.user?.id === "number" ? req.user.id : null),
+        ],
+      },
     });
 
     if (!trainer) {
@@ -418,7 +424,8 @@ export const getTrainer = async (
       : { publicId: trainerIdentifier };
 
     const trainer = await Trainer.findOne({
-      where: trainerWhere,
+      // Another account's mock trainer is "not found", like a wrong id.
+      where: { [Op.and]: [trainerWhere, mockVisibilityWhere(req.user?.id ?? null)] },
       attributes: [
         "id",
         "publicId",
