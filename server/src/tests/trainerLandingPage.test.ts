@@ -13,7 +13,7 @@ const render = (overrides: Partial<Parameters<typeof renderTrainerLanding>[0]> =
 describe("renderTrainerLanding", () => {
   it("states the offer and the price the preview approved", () => {
     const html = render();
-    expect(html).toContain("Plătești doar după primul client adus de Salvio");
+    expect(html).toContain("Plătești doar după primele interacțiuni din aplicație");
     expect(html).toContain("49,99 lei pe lună");
     expect(html).toContain("harta sălilor din București");
   });

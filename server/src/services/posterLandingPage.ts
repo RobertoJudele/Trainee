@@ -160,9 +160,9 @@ ${knownGym ? counterBlock(knownGym, data.trainerCount) : ""}
   </section>
 
   <section class="sheet">
-    <!-- TODO(billing): billing does not start on first client contact yet, and
-         the trigger (logging contact-button taps in the app) is not built. -->
-    <p class="free">Nu plătești nimic până nu te contactează primul client prin Salvio. Dacă nu-ți place, ștergi contul.</p>
+    <!-- Billing never starts automatically: the contact alert email
+         (services/trainerContactAlerts.ts) tells the team when to reach out. -->
+    <p class="free">Nu plătești nimic până nu primești primele interacțiuni din aplicație. Dacă nu-ți place, ștergi contul.</p>
 
     <a class="cta" href="${esc(whatsappUrl(data.whatsappNumber, knownGym))}">${ICONS.chat}<span>Scrie-mi pe WhatsApp</span></a>
 

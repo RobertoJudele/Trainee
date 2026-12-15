@@ -78,7 +78,7 @@ export const storeButtons = (data: TrainerLandingData, position: LandingPosition
 };
 
 const DESCRIPTION =
-  "Apari pe harta sălii tale din București cu ce faci și cât ceri. Plătești doar după primul client adus de Salvio.";
+  "Apari pe harta sălii tale din București cu ce faci și cât ceri. Plătești doar după primele interacțiuni din aplicație.";
 
 const pageCss = `
 html, body { margin: 0; }
@@ -397,7 +397,7 @@ ${ogImage}
 ${storeButtons(data, "top")}
       ${WRITE_FOR_YOU_LINK}
       <ul class="terms label">
-        <li>Plătești doar după primul client adus de Salvio</li>
+        <li>Plătești doar după primele interacțiuni din aplicație</li>
         <li>Fără card</li>
         <li>Fără comision</li>
       </ul>
@@ -420,7 +420,7 @@ ${storeButtons(data, "top")}
       <p class="body">Abia am pornit, așa că în sala ta probabil nu e încă niciun antrenor pe hartă. Cine intră acum apare primul. Când membrii sălii încep să caute un antrenor, pe el îl văd întâi.</p>
       <div class="callout">
         <span class="label">Ce riști</span>
-        <p>Nimic. Pentru că e nouă, nu plătești până nu-ți aduce Salvio primul client. Nu-ți cer card, deci nu ai ce uita să anulezi.</p>
+        <p>Nimic. Pentru că e nouă, nu plătești până nu primești primele interacțiuni din aplicație. Nu-ți cer card, deci nu ai ce uita să anulezi.</p>
       </div>
     </section>
 
@@ -535,8 +535,8 @@ ${storeButtons(data, "top")}
       <span class="label">Întrebări</span>
       <h2 class="display">Ce te întreabă alți antrenori</h2>
       <dl class="faq">
-        <div><dt>Nu e nimeni pe aplicație încă. De ce acum?</dt><dd>Pentru că acum locul e liber. Cine intră primul în sala lui strânge recenzii până apar ceilalți și nu plătește nimic până nu-i aduce Salvio un client.</dd></div>
-        <div><dt>Cât costă?</dt><dd>Nimic, până când Salvio îți aduce primul client. Din acel moment mai ai 30 de zile gratuite, apoi abonamentul e <b class="price">49,99 lei pe lună</b>, mai puțin decât o ședință. Dacă te contactează 15 persoane prin Salvio, abonamentul începe oricum, cu aceeași lună de preaviz. Nu-ți cer card și, când se termină perioada gratuită, nu ești taxat automat: îți scriu înainte și decizi tu.</dd></div>
+        <div><dt>Nu e nimeni pe aplicație încă. De ce acum?</dt><dd>Pentru că acum locul e liber. Cine intră primul în sala lui strânge recenzii până apar ceilalți și nu plătește nimic până nu primește primele interacțiuni din aplicație.</dd></div>
+        <div><dt>Cât costă?</dt><dd>Nimic, până primești primele interacțiuni din aplicație. Din acel moment mai ai 30 de zile gratuite, apoi abonamentul e <b class="price">49,99 lei pe lună</b>, mai puțin decât o ședință. Nu-ți cer card și, când se termină perioada gratuită, nu ești taxat automat: îți scriu înainte și decizi tu.</dd></div>
         <div><dt>Iei comision din ședințe?</dt><dd>Nu. Banii îi primești direct de la client. Salvio nu intermediază plata ședințelor.</dd></div>
         <div><dt>Cum mă contactează clienții?</dt><dd>Pe WhatsApp sau Instagram, direct din profilul tău.</dd></div>
         <div><dt>Trebuie să postez sau să am mulți urmăritori?</dt><dd>Nu. Profilul arată ce faci, cât ceri și unde antrenezi.</dd></div>
@@ -555,7 +555,7 @@ ${storeButtons(data, "top")}
 ${storeButtons(data, "bottom")}
     ${WRITE_FOR_YOU_LINK}
     <ul class="terms label">
-      <li>Plătești doar după primul client adus de Salvio</li>
+      <li>Plătești doar după primele interacțiuni din aplicație</li>
       <li>Fără card</li>
       <li>Fără comision</li>
     </ul>
