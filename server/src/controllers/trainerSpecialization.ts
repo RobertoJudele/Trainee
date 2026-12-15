@@ -9,6 +9,7 @@ import { Specialization } from "../models/specialization";
 import { TrainerSpecialization } from "../models/trainerSpecialization";
 import { link } from "fs";
 import { User } from "../models/user";
+import { mockVisibilityWhere } from "../utils/mockTrainer";
 
 interface AddSpecializationRequest {
   specializations: Array<TrainerSpecializationCreationAttributes>;
@@ -96,7 +97,7 @@ export const createTrainerSpecialization = async (
 };
 
 export const getAllTrainerSpecializations = async (
-  req: Request,
+  req: AuthenticatedRequest,
   res: Response
 ) => {
   try {
@@ -116,7 +117,12 @@ export const getAllTrainerSpecializations = async (
     // ✅ Get trainer and specialization data separately
     const enrichedData = await Promise.all(
       trainerSpecializations.map(async (ts) => {
-        const trainer = await Trainer.findByPk(ts.trainerId, {
+        // Another account's mock trainer comes back null and its rows are
+        // dropped below: this list returns every trainer to any logged-in user.
+        const trainer = await Trainer.findOne({
+          where: {
+            [Op.and]: [{ id: ts.trainerId }, mockVisibilityWhere(req.user?.id ?? null)],
+          },
           attributes: ["id", "bio", "experienceYears", "hourlyRate"],
           include: [
             {
@@ -145,7 +151,7 @@ export const getAllTrainerSpecializations = async (
       res,
       200,
       "Trainer specializations retrieved successfully",
-      enrichedData
+      enrichedData.filter((row) => row.Trainer !== null)
     );
   } catch (error: unknown) {
     console.error("Error getting trainer specializations:", error);

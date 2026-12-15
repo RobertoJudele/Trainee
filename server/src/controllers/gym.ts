@@ -25,8 +25,18 @@ export function invalidateGymCache(): void {
 // GET /gyms  — all active gyms (map markers)
 // Returns minimal data needed to render markers
 // ─────────────────────────────────────────────
-export const getAllGyms = async (req: Request, res: Response) => {
+export const getAllGyms = async (req: AuthenticatedRequest, res: Response) => {
   try {
+    // A viewer who owns a mock trainer sees it counted at its gym (the demo), so
+    // their response is theirs alone: it never reads or fills the shared cache
+    // and is never stored by an HTTP cache. Everyone else gets the anonymous
+    // result, which is the only thing the cache ever holds.
+    const viewerId = req.user?.id ?? null;
+    const ownsMock =
+      viewerId !== null &&
+      (await Trainer.count({ where: { userId: viewerId, isMock: true } })) > 0;
+    const listingViewer = ownsMock ? viewerId : null;
+
     const lat = toFiniteNumber(req.query.lat);
     const lng = toFiniteNumber(req.query.lng);
     const radiusKm = toFiniteNumber(req.query.radiusKm);
@@ -45,8 +55,9 @@ export const getAllGyms = async (req: Request, res: Response) => {
     const hasRadiusFilter =
       hasGeoReference && radiusKm !== undefined && Number.isFinite(radiusKm) && radiusKm > 0;
 
-    if (!hasGeoReference && gymBulkCache && gymBulkCache.expiresAt > Date.now()) {
+    if (!ownsMock && !hasGeoReference && gymBulkCache && gymBulkCache.expiresAt > Date.now()) {
       res.set("Cache-Control", "public, max-age=30");
+      res.set("Vary", "Authorization");
       sendSuccess(res, 200, "Gyms retrieved successfully", gymBulkCache.data);
       return;
     }
@@ -111,7 +122,7 @@ export const getAllGyms = async (req: Request, res: Response) => {
       attributes: ["gymId"],
       include: [
         {
-          model: Trainer.scope("active"),
+          model: Trainer.listedFor(listingViewer),
           as: "trainer",
           attributes: [],
           required: true,
@@ -138,9 +149,12 @@ export const getAllGyms = async (req: Request, res: Response) => {
       };
     });
 
-    if (!hasGeoReference) {
+    if (ownsMock) {
+      res.set("Cache-Control", "private, no-store");
+    } else if (!hasGeoReference) {
       gymBulkCache = { data, expiresAt: Date.now() + GYM_CACHE_TTL_MS };
       res.set("Cache-Control", "public, max-age=30");
+      res.set("Vary", "Authorization");
     }
 
     sendSuccess(res, 200, "Gyms retrieved successfully", data);
@@ -153,7 +167,7 @@ export const getAllGyms = async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────
 // GET /gyms/:gymId  — single gym details + trainers
 // ─────────────────────────────────────────────
-export const getGymById = async (req: Request, res: Response) => {
+export const getGymById = async (req: AuthenticatedRequest, res: Response) => {
   try {
     const gymId = parseInt(req.params.gymId);
     if (isNaN(gymId)) {
@@ -184,7 +198,7 @@ export const getGymById = async (req: Request, res: Response) => {
         {
           // Scoped + required so a lapsed subscriber drops out of the pin
           // entirely, matching what search and recommendations already do.
-          model: Trainer.scope("active"),
+          model: Trainer.listedFor(req.user?.id ?? null),
           as: "trainer",
           required: true,
           attributes: [

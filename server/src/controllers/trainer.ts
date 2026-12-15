@@ -866,7 +866,7 @@ export const searchTrainers = async (
       limit = "20",
     } = req.query;
 
-    // Active-subscription filtering is applied via Trainer.scope("active") on
+    // Active-subscription and mock filtering is applied via Trainer.listedFor() on
     // every query below — do not hand-roll it here (keeps one source of truth).
     const trainerWhere: any = {};
     const userWhere: any = {};
@@ -879,6 +879,8 @@ export const searchTrainers = async (
     if (blockedUserIds.length > 0) {
       trainerWhere.userId = { [Op.notIn]: blockedUserIds };
     }
+    // Only the viewer's own mock trainer, if any, joins the results.
+    const searchViewerId: number | null = req.user?.id ?? null;
 
     const latValue = toFiniteNumber(lat);
     const lngValue = toFiniteNumber(lng);
@@ -1059,7 +1061,7 @@ export const searchTrainers = async (
       });
       const userIds = userMatches.map((u: any) => u.id);
 
-      const trainersByName = await Trainer.scope("active").findAll({
+      const trainersByName = await Trainer.listedFor(searchViewerId).findAll({
         where: { userId: { [Op.in]: userIds } },
         attributes: ["id"],
       });
@@ -1069,7 +1071,7 @@ export const searchTrainers = async (
       const { [Op.or]: bioOr, ...restWhere } = trainerWhere;
       const bioTrainerWhere = { ...restWhere, [Op.or]: bioOr };
 
-      const trainersByBio = await Trainer.scope("active").findAll({
+      const trainersByBio = await Trainer.listedFor(searchViewerId).findAll({
         where: bioTrainerWhere,
         attributes: ["id"],
       });
@@ -1174,7 +1176,7 @@ export const searchTrainers = async (
           ? [[Sequelize.literal('"minSessionPrice"'), safeSortOrder], ["rankingScore", "DESC"]]
           : [[resolvedSortBy, safeSortOrder]];
 
-    const { count, rows } = await Trainer.scope("active").findAndCountAll({
+    const { count, rows } = await Trainer.listedFor(searchViewerId).findAndCountAll({
       where: finalTrainerWhere,
       limit: parseInt(limit),
       offset,

@@ -2,12 +2,16 @@
 // is shown only to the account that owns it: Robi demos the map to a prospect
 // logged in as the mock, and no one else may ever see it.
 import "./withDatabase";
-import { describe, it, expect, afterEach } from "@jest/globals";
+import { describe, it, expect, afterEach, beforeEach } from "@jest/globals";
 import request from "supertest";
 import { app } from "../index";
-import { createTestUser } from "./helpers";
+import { createTestGym, createTestTrainer, createTestUser } from "./helpers";
 import { Specialization } from "../models/specialization";
 import { Trainer } from "../models/trainer";
+import { TrainerGym } from "../models/trainerGym";
+import { TrainerSpecialization } from "../models/trainerSpecialization";
+import { PosterCode } from "../models/posterCode";
+import { invalidateGymCache } from "../controllers/gym";
 
 const ORIGINAL_DOMAINS = process.env.MOCK_TRAINER_EMAIL_DOMAINS;
 
@@ -49,5 +53,129 @@ describe("creating a trainer", () => {
     process.env.MOCK_TRAINER_EMAIL_DOMAINS = "juroc.tech";
     const trainer = await createAs(`real-${Date.now()}@gmail.com`);
     expect(trainer?.isMock).toBe(false);
+  });
+});
+
+let counter = 0;
+
+/** A trainer marked as a mock, listed at a fresh gym. */
+const makeMockAtGym = async () => {
+  counter += 1;
+  const owner = await createTestTrainer({ firstName: "Mock", lastName: `Demo${counter}x${Date.now()}` });
+  await owner.trainer.update({ isMock: true });
+  const { gym } = await createTestGym();
+  await TrainerGym.create({ trainerId: owner.trainer.id, gymId: gym.id, isAvailable: true });
+  return { ...owner, gym };
+};
+
+const auth = (token?: string) => (token ? { Authorization: `Bearer ${token}` } : {});
+
+describe("listings show a mock only to its own account", () => {
+  beforeEach(() => {
+    invalidateGymCache();
+  });
+
+  const pinCount = async (gymId: number, token?: string) => {
+    const res = await request(app).get("/gyms").set(auth(token));
+    expect(res.status).toBe(200);
+    return {
+      count: res.body.data.find((g: { id: number }) => g.id === gymId)?.availableTrainerCount,
+      cacheControl: res.headers["cache-control"],
+    };
+  };
+
+  it("GET /gyms counts the mock only for its owner, and never caches that", async () => {
+    const mock = await makeMockAtGym();
+    const { token: other } = await createTestUser();
+
+    expect((await pinCount(mock.gym.id)).count).toBe(0);
+    expect((await pinCount(mock.gym.id, other)).count).toBe(0);
+    const owner = await pinCount(mock.gym.id, mock.token);
+    expect(owner.count).toBe(1);
+    expect(owner.cacheControl).toBe("private, no-store");
+  });
+
+  it("does not leak the owner's count through the cache", async () => {
+    const mock = await makeMockAtGym();
+    expect((await pinCount(mock.gym.id, mock.token)).count).toBe(1);
+    expect((await pinCount(mock.gym.id)).count).toBe(0);
+  });
+
+  it("does not serve the owner the cached anonymous count", async () => {
+    const mock = await makeMockAtGym();
+    expect((await pinCount(mock.gym.id)).count).toBe(0);
+    expect((await pinCount(mock.gym.id, mock.token)).count).toBe(1);
+  });
+
+  it("GET /gyms/:gymId lists the mock only for its owner", async () => {
+    const mock = await makeMockAtGym();
+    const { token: other } = await createTestUser();
+    const ids = async (token?: string) =>
+      (await request(app).get(`/gyms/${mock.gym.id}`).set(auth(token))).body.data.trainers.map(
+        (t: { id: number }) => t.id
+      );
+
+    expect(await ids()).not.toContain(mock.trainer.id);
+    expect(await ids(other)).not.toContain(mock.trainer.id);
+    expect(await ids(mock.token)).toContain(mock.trainer.id);
+  });
+
+  it("GET /trainer/search finds the mock only for its owner, with or without a text query", async () => {
+    const mock = await makeMockAtGym();
+    const lastName = (await mock.user.reload()).lastName;
+    const ids = async (query: string, token?: string) =>
+      (await request(app).get(`/trainer/search${query}`).set(auth(token))).body.data.trainers.map(
+        (t: { internalId: number }) => t.internalId
+      );
+
+    expect(await ids("?limit=50")).not.toContain(mock.trainer.id);
+    expect(await ids("?limit=50", mock.token)).toContain(mock.trainer.id);
+    expect(await ids(`?limit=50&q=${lastName}`)).not.toContain(mock.trainer.id);
+    expect(await ids(`?limit=50&q=${lastName}`, mock.token)).toContain(mock.trainer.id);
+  });
+
+  it("GET /recommendations/trainers suggests the mock only to its owner", async () => {
+    const mock = await makeMockAtGym();
+    const { token: other } = await createTestUser();
+    const ids = async (token: string) =>
+      (await request(app).get("/recommendations/trainers?limit=50").set(auth(token))).body.data.trainers.map(
+        (t: { internalId: number }) => t.internalId
+      );
+
+    expect(await ids(other)).not.toContain(mock.trainer.id);
+    expect(await ids(mock.token)).toContain(mock.trainer.id);
+  });
+
+  it("the gym poster page never counts a mock", async () => {
+    const mock = await makeMockAtGym();
+    const { trainer: real } = await createTestTrainer();
+    await TrainerGym.create({ trainerId: real.id, gymId: mock.gym.id, isAvailable: true });
+    const poster = await PosterCode.create({
+      code: `mock${counter}${Date.now().toString(36).slice(-4)}`,
+      label: "Sala de test",
+      gymId: mock.gym.id,
+    } as any);
+
+    const res = await request(app).get(`/p/${poster.code}`);
+
+    expect(res.text).toContain("<b>1</b> antrenor");
+  });
+
+  it("GET /trainer-specializations lists the mock only for its owner", async () => {
+    const mock = await makeMockAtGym();
+    const specs = await Specialization.findAll({ limit: 1 });
+    await TrainerSpecialization.create({
+      trainerId: mock.trainer.id,
+      specializationId: specs[0].id,
+      experienceLevel: "beginner",
+    } as any);
+    const { token: other } = await createTestUser();
+    const trainerIds = async (token: string) =>
+      (await request(app).get("/trainer-specializations").set(auth(token))).body.data.map(
+        (row: { trainerId: number }) => row.trainerId
+      );
+
+    expect(await trainerIds(other)).not.toContain(mock.trainer.id);
+    expect(await trainerIds(mock.token)).toContain(mock.trainer.id);
   });
 });

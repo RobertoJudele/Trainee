@@ -64,7 +64,7 @@ const recordStoreClick = async (
 const countVisibleTrainers = (gymId: number): Promise<number> =>
   TrainerGym.count({
     where: { gymId },
-    include: [{ model: Trainer.scope("active"), as: "trainer", attributes: [], required: true }],
+    include: [{ model: Trainer.listedFor(null), as: "trainer", attributes: [], required: true }],
   });
 
 /** wa.me wants digits only: no "+", spaces or dashes. */
