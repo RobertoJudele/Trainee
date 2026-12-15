@@ -1,5 +1,5 @@
 import "./withDatabase";
-import { describe, it, expect } from "@jest/globals";
+import { describe, it, expect, jest } from "@jest/globals";
 import request from "supertest";
 import { app } from "../index";
 import { createTestUser, createTestTrainer } from "./helpers";
@@ -60,6 +60,70 @@ describe("Trainer API", () => {
         .send({ bio: "No auth" });
 
       expect(res.status).toBe(401);
+    });
+
+    // The API accepts bios up to 1000 characters, but the column was
+    // VARCHAR(255): a 262-character bio failed the INSERT with a 500.
+    it("should save a bio longer than 255 characters", async () => {
+      const { token } = await createTestUser();
+      const specs = await Specialization.findAll({ limit: 1 });
+      const longBio = "Antrenez începători și avansați. ".repeat(10).trim();
+      expect(longBio.length).toBeGreaterThan(255);
+
+      const res = await request(app)
+        .post("/trainer/create")
+        .set("Authorization", `Bearer ${token}`)
+        .send({
+          bio: longBio,
+          experienceYears: 3,
+          locationCity: "București",
+          locationState: "Ilfov",
+          locationCountry: "România",
+          specializationIds: [specs[0].id],
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.bio).toBe(longBio);
+    });
+
+    // A failure partway through used to leave the user saved as a trainer with
+    // no trainer profile: the app then showed "No trainer found" with a Login
+    // button, and every retry answered "You are a trainer already".
+    it("should leave the user a client who can retry when creation fails partway", async () => {
+      const { token, user } = await createTestUser();
+      const specs = await Specialization.findAll({ limit: 1 });
+      const body = {
+        bio: "Antrenor de forță.",
+        experienceYears: 3,
+        locationCity: "Cluj",
+        locationState: "Cluj",
+        locationCountry: "România",
+        specializationIds: [specs[0].id],
+      };
+
+      // Fails the last write, after the role and the trainer row are written.
+      const bulkCreate = jest
+        .spyOn(TrainerSpecialization, "bulkCreate")
+        .mockRejectedValueOnce(new Error("simulated insert failure"));
+      try {
+        const failed = await request(app)
+          .post("/trainer/create")
+          .set("Authorization", `Bearer ${token}`)
+          .send(body);
+        expect(failed.status).toBe(500);
+      } finally {
+        bulkCreate.mockRestore();
+      }
+
+      await user.reload();
+      expect(user.role).toBe("client");
+      expect(await Trainer.findOne({ where: { userId: user.id } })).toBeNull();
+
+      const retry = await request(app)
+        .post("/trainer/create")
+        .set("Authorization", `Bearer ${token}`)
+        .send(body);
+      expect(retry.status).toBe(200);
     });
   });
 
