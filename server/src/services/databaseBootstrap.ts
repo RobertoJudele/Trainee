@@ -182,6 +182,12 @@ export const ensureSpatialAndSearchInfrastructure = async (): Promise<void> => {
     "ALTER TABLE trainer_profiles ADD COLUMN IF NOT EXISTS free_first_session BOOLEAN NOT NULL DEFAULT FALSE;"
   );
 
+  // Mock trainers, visible only to their own account; see utils/mockTrainer.ts.
+  // Added here too so a deploy that runs before migration 013 still boots.
+  await sequelize.query(
+    "ALTER TABLE trainer_profiles ADD COLUMN IF NOT EXISTS is_mock BOOLEAN NOT NULL DEFAULT FALSE;"
+  );
+
   // Shrunk rating for search ordering. Backfilled once from the columns already
   // there; Review.updateTrainerRating keeps it current from then on.
   await sequelize.query(

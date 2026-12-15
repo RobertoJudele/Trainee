@@ -20,6 +20,7 @@ import { TrainerGym } from "../models/trainerGym";
 import { Gym } from "../models/gym";
 import { stripe } from "../config/stripe";
 import { makeUniqueSlug, trainerSlugBase } from "../utils/slug";
+import { isMockTrainerEmail, mockVisibilityWhere } from "../utils/mockTrainer";
 import { trainerPublicUrl } from "../utils/publicUrl";
 import { trackTrainerProfileView } from "../services/profileViewTracking";
 import { ProfileViewEvent } from "../models/profileViewEvent";
@@ -304,6 +305,8 @@ export const createTrainer = async (
       stripeCustomerId,
       stripeSubscriptionId,
       subscriptionStatus,
+      // In the same insert, so a mock is never public, not even for a moment.
+      isMock: isMockTrainerEmail(user.email),
     });
 
     // Free access until converted. Awaited: trialEndsAt above is already in the
